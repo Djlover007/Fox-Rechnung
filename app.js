@@ -159,7 +159,7 @@ function renderDocs(){
   var list=D.docs.filter(docMatch).sort(function(a,b){return (b.datum||'').localeCompare(a.datum||'')||(b.nr||'~').localeCompare(a.nr||'~');});
   var sum=0;list.forEach(function(d){if(d.typ!=='AN'||docFilter==='AN')sum+=calc(d).gross;});
   var h='<div class="view"><div class="newrow"><button class="btn pri" data-act="new" data-t="RE">'+ic('plus')+'Neue Rechnung</button><button class="btn" data-act="new" data-t="AN">'+ic('plus')+'Angebot</button></div>'+
-    '<div class="row"><button class="btn sm" data-act="new-alt">'+ic('undo')+'Alte Rechnung nachtragen</button><button class="btn sm" data-act="imp-start">'+ic('down')+'Importieren</button></div>'+
+    '<div class="row"><button class="btn sm" data-act="ocr-start">'+ic('eye')+'PDF einlesen</button><button class="btn sm" data-act="new-alt">'+ic('undo')+'Nachtragen</button><button class="btn sm" data-act="imp-start">'+ic('down')+'Importieren</button></div>'+
     '<div class="srch">'+ic('search')+'<input type="search" id="docQ" placeholder="Suchen: Nummer, Kunde, Leistung" value="'+esc(docQ)+'"></div>'+
     '<div class="chips scroll">'+FIL.map(function(f){return '<button class="chip" data-act="filter" data-f="'+f[0]+'" aria-pressed="'+(docFilter===f[0])+'">'+f[1]+'</button>';}).join('')+'</div>';
   h+='<div id="docList">'+docListHtml(list,sum)+'</div></div>';
@@ -287,7 +287,10 @@ function kundeBox(k){
 function renderEditAlt(d){
   var k=kOf(d),ku=kuOf(d);
   var h='<div class="view f"><div class="topbar"><button class="ib" data-act="back" aria-label="Zurück">'+ic('back')+'</button><h2>Alte Rechnung nachtragen</h2></div>'+
-    '<p class="hint">Übertrag die Angaben so, wie sie auf deiner alten Rechnung stehen. Es reicht eine Position mit dem Gesamtbetrag.</p>'+kundeBox(k);
+    (d.ocr?'<div class="note'+(d.ocr.miss.length||d.ocr.dup?' bad':'')+'"><b>Automatisch aus der Datei erkannt.</b> Bitte kurz mit dem Original vergleichen'+(d.orig?' (unten „Ansehen“)':'')+'.'+
+      (d.ocr.miss.length?'<br>Nicht gefunden: '+esc(d.ocr.miss.join(', '))+'.':'')+(d.ocr.dup?'<br>Achtung: Die Nummer '+esc(d.nr)+' gibt es schon.':'')+
+      (d.ocr.gross!=null&&Math.abs(cents(d.ocr.gross)-calc(d).gross)>1?'<br>Auf dem Original steht als Gesamtbetrag '+eur(cents(d.ocr.gross))+'.':'')+'</div>':
+    '<p class="hint">Übertrag die Angaben so, wie sie auf deiner alten Rechnung stehen. Es reicht eine Position mit dem Gesamtbetrag.</p>')+kundeBox(k);
   h+='<div class="box"><div class="g2"><label class="fl"><span>Rechnungsnummer</span><input type="text" data-f="nr" value="'+esc(d.nr||'')+'" placeholder="wie auf dem Original"></label>'+
     '<label class="fl"><span>Rechnungsdatum</span><input type="date" data-f="datum" value="'+esc(d.datum||'')+'"></label></div>'+
     '<div class="g2"><label class="fl"><span>Leistungsdatum</span><input type="date" data-f="leistung" value="'+esc(d.leistung||'')+'"></label>'+
@@ -622,11 +625,13 @@ async function origB64(d){
   throw new Error('Original nicht gefunden');
 }
 async function openOrig(d){
-  try{var b=await origB64(d);openB64(b,d.orig.name,d.nr+' (Original)',{orig:true,d:d});}
+  try{var b=await origB64(d);
+    if(d.orig.img){pv={d:d,orig:true,b64:b,name:d.orig.name};var el=$('#pv');el.innerHTML='<div class="pvbar"><button class="ib" data-act="pvclose" aria-label="Schließen">'+ic('back')+'</button><b>'+esc(d.nr||'Original')+'</b><button class="ib" data-act="pvshare" aria-label="Teilen">'+ic('share')+'</button></div><div class="pvpages"><img src="data:'+(/\.png$/i.test(d.orig.name)?'image/png':'image/jpeg')+';base64,'+b+'" data-act="pvzoom" alt="Original"></div>';el.hidden=false;return;}
+    openB64(b,d.orig.name,d.nr+' (Original)',{orig:true,d:d});}
   catch(e){toast(errText(e).slice(0,200)+' – evtl. wurde die Datei gelöscht oder verschoben. Häng sie neu an.',7000);}
 }
 async function shareOrig(d){
-  try{var b=await origB64(d);if(R)await R.share({data:b,name:d.orig.name,mime:'application/pdf',subject:'Rechnung '+d.nr,text:'',email:'',title:'Senden mit'});else webDownload(b,d.orig.name,'application/pdf');}
+  try{var b=await origB64(d);if(R)await R.share({data:b,name:d.orig.name,mime:d.orig.img?(/\.png$/i.test(d.orig.name)?'image/png':'image/jpeg'):'application/pdf',subject:'Rechnung '+d.nr,text:'',email:'',title:'Senden mit'});else webDownload(b,d.orig.name,'application/pdf');}
   catch(e){toast(errText(e).slice(0,200),6000);}
 }
 async function openPdf(d,mode){
@@ -786,6 +791,7 @@ function dataSheet(){
     '<div class="srow"><b>Sicherung</b><small>Eine Datei mit allen Kunden, Artikeln, Belegen und Einstellungen. Bewahre sie z. B. in Google Drive auf.</small>'+
     '<div class="g2"><button class="btn sm" data-act="bak-save">'+ic('down')+'Speichern</button><button class="btn sm" data-act="bak-share">'+ic('share')+'Senden</button></div>'+
     '<button class="btn sm" data-act="bak-load">'+ic('undo')+'Sicherung laden</button></div>'+
+    '<div class="srow"><b>Rechnungen aus PDF einlesen</b><small>PDFs oder Fotos alter Rechnungen wählen (auch mehrere). Die App erkennt Nummer, Datum, Kunde, Positionen und Beträge.</small><button class="btn sm" data-act="ocr-start">'+ic('eye')+'PDFs wählen</button></div>'+
     '<div class="srow"><b>Alte Rechnungen importieren</b><small>Aus einer CSV- oder Excel-Datei, z. B. dem Export aus lexoffice, sevDesk oder deiner eigenen Liste.</small>'+
     '<button class="btn sm" data-act="imp-start">'+ic('down')+'Datei wählen</button>'+
     (D.lastImp?'<button class="btn sm" data-act="imp-undo">'+ic('undo')+'Letzten Import rückgängig ('+D.lastImp.n+' Rechnungen)</button>':'')+'</div>');

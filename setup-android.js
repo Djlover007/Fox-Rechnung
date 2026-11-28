@@ -90,6 +90,14 @@ if (bn) {
   g = g2;
   console.log('Version: ' + bn);
 }
+if (!g.includes('text-recognition')) {
+  const g2 = g.replace(/^dependencies\s*\{\s*\n/m,
+    'dependencies {\n' +
+    "    implementation 'com.google.mlkit:text-recognition:16.0.1'\n");
+  if (g2 === g) fail('dependencies { } in build.gradle nicht gefunden');
+  g = g2;
+  console.log('Texterkennung eingetragen');
+}
 fs.writeFileSync(gradle, g);
 
 // ---- Fuchs-Icon ----

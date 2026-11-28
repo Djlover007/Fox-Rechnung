@@ -6,6 +6,8 @@ import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Rect;
 import android.graphics.Color;
 import android.graphics.pdf.PdfRenderer;
 import android.os.ParcelFileDescriptor;
@@ -25,7 +27,16 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 
 import com.getcapacitor.JSArray;
 
+import com.google.android.gms.tasks.Tasks;
+import com.google.mlkit.vision.common.InputImage;
+import com.google.mlkit.vision.text.Text;
+import com.google.mlkit.vision.text.TextRecognition;
+import com.google.mlkit.vision.text.TextRecognizer;
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions;
+
 import java.io.ByteArrayOutputStream;
+import java.util.ArrayList;
+import java.util.List;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.OutputStream;
@@ -168,6 +179,90 @@ public class RechnungPlugin extends Plugin {
                 call.resolve(r);
             } catch (Exception e) {
                 call.reject("Datei nicht gefunden");
+            }
+        }).start();
+    }
+
+    // Texterkennung (offline, ML Kit): PDF-Seiten oder Foto -> Textzeilen mit Position.
+    @PluginMethod
+    public void ocr(PluginCall call) {
+        final String mime = call.getString("mime", "application/pdf");
+        new Thread(() -> {
+            TextRecognizer rec = null;
+            try {
+                byte[] b = bytes(call);
+                List<Bitmap> bms = new ArrayList<>();
+                if (mime != null && mime.contains("pdf")) {
+                    File f = cacheFile("einlesen.pdf", b);
+                    try (ParcelFileDescriptor fd = ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY);
+                         PdfRenderer r = new PdfRenderer(fd)) {
+                        int n = Math.min(r.getPageCount(), 4);
+                        for (int i = 0; i < n; i++) {
+                            try (PdfRenderer.Page pg = r.openPage(i)) {
+                                int w = 2000;
+                                int h = Math.round(w * (float) pg.getHeight() / pg.getWidth());
+                                Bitmap bm = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+                                bm.eraseColor(Color.WHITE);
+                                pg.render(bm, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT);
+                                bms.add(bm);
+                            }
+                        }
+                    }
+                } else {
+                    BitmapFactory.Options o = new BitmapFactory.Options();
+                    o.inJustDecodeBounds = true;
+                    BitmapFactory.decodeByteArray(b, 0, b.length, o);
+                    int s = 1;
+                    while (Math.max(o.outWidth, o.outHeight) / s > 3000) {
+                        s *= 2;
+                    }
+                    BitmapFactory.Options o2 = new BitmapFactory.Options();
+                    o2.inSampleSize = s;
+                    Bitmap bm = BitmapFactory.decodeByteArray(b, 0, b.length, o2);
+                    if (bm == null) {
+                        throw new Exception("Bild nicht lesbar");
+                    }
+                    bms.add(bm);
+                }
+                rec = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
+                JSArray pages = new JSArray();
+                for (Bitmap bm : bms) {
+                    Text t = Tasks.await(rec.process(InputImage.fromBitmap(bm, 0)));
+                    JSObject pg = new JSObject();
+                    pg.put("w", bm.getWidth());
+                    pg.put("h", bm.getHeight());
+                    JSArray lines = new JSArray();
+                    for (Text.TextBlock bl : t.getTextBlocks()) {
+                        for (Text.Line ln : bl.getLines()) {
+                            Rect r = ln.getBoundingBox();
+                            if (r == null) {
+                                continue;
+                            }
+                            JSObject l = new JSObject();
+                            l.put("t", ln.getText());
+                            l.put("x", r.left);
+                            l.put("y", r.top);
+                            l.put("w", r.width());
+                            l.put("h", r.height());
+                            lines.put(l);
+                        }
+                    }
+                    pg.put("lines", lines);
+                    pages.put(pg);
+                    bm.recycle();
+                }
+                JSObject res = new JSObject();
+                res.put("pages", pages);
+                call.resolve(res);
+            } catch (SecurityException e) {
+                call.reject("Das PDF ist mit Passwort geschützt");
+            } catch (Exception e) {
+                String m = e.getMessage();
+                call.reject(m == null ? "Texterkennung fehlgeschlagen" : m);
+            } finally {
+                if (rec != null) {
+                    rec.close();
+                }
             }
         }).start();
     }
