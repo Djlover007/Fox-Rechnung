@@ -184,6 +184,17 @@ input[type=date],input[type=email],input[type=tel],input[type=number],input[type
 .prev .pr small{color:var(--muted);display:block}
 .big{font:800 30px/1.1 var(--font-display);letter-spacing:-.02em}
 .lnk{border:0;background:none;color:var(--bad);font-weight:700;padding:10px;align-self:center}
+#pv{position:fixed;inset:0;z-index:50;background:#3b3d40;display:flex;flex-direction:column;padding-top:env(safe-area-inset-top,0px)}
+.pvbar{display:flex;align-items:center;gap:4px;padding:6px 8px;background:var(--brand);color:#fff;flex:none}
+.pvbar b{flex:1;font:700 17px/1.2 var(--font-display);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pvbar .ib{color:#fff}
+.pvbar .ib:active{background:rgba(255,255,255,.15)}
+.pvpages{flex:1;overflow:auto;padding:12px 10px calc(16px + env(safe-area-inset-bottom,0px));display:flex;flex-direction:column;align-items:flex-start;gap:12px;-webkit-overflow-scrolling:touch}
+.pvpages img{width:100%;display:block;box-shadow:0 4px 16px rgba(0,0,0,.4);background:#fff;margin:0 auto}
+.pvpages img.z{width:230%;max-width:none}
+.pvpages iframe{width:100%;flex:1;min-height:80vh;border:0;background:#fff}
+.pvwait{color:#fff;display:flex;gap:10px;align-items:center;justify-content:center;width:100%;padding:40px 10px;text-align:center}
+.pvhint{color:#cfcfcf;font-size:13px;align-self:center;margin:0}
 .logoimg{max-width:220px;max-height:90px;background:#fff;border-radius:10px;padding:6px}
 </style>
 </head>
@@ -237,6 +248,7 @@ input[type=date],input[type=email],input[type=tel],input[type=number],input[type
 
 <div class="scrim" id="scrim"></div>
 <div class="sheet" id="sheet" role="dialog" aria-modal="true"></div>
+<div id="pv" hidden></div>
 <div class="toast" id="toast" role="status"></div>
 <input type="file" id="fileIn" hidden>
 

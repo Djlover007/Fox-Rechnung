@@ -88,6 +88,7 @@ function go(v,id){
 function goBack(){var b=back.pop()||'docs';go(b);}
 window.foxBack=function(){
   if($('#sheet').classList.contains('open')){closeSheet();return true;}
+  if(pv||!$('#pv').hidden){closePv();return true;}
   if(view==='edit'||view==='show'){goBack();return true;}
   if(view!=='home'){go('home');return true;}
   return false;
@@ -561,12 +562,34 @@ async function savePdf(d,quiet,mode){
     else webDownload(b,name,'application/pdf');
   }catch(e){toast('PDF speichern fehlgeschlagen: '+errText(e).slice(0,150),6000);}
 }
+var pv=null;
 async function openPdf(d,mode){
+  var P,name,b64;
+  try{P=makePdf(d,mode);name=fileName(d,mode==='erinnerung'?'Erinnerung':'');b64=pdfB64(P);}catch(e){toast('PDF konnte nicht erstellt werden: '+errText(e).slice(0,150),6000);return;}
+  pv={d:d,mode:mode,b64:b64,name:name};
+  var el=$('#pv');
+  el.innerHTML='<div class="pvbar"><button class="ib" data-act="pvclose" aria-label="Schließen">'+ic('back')+'</button><b>'+esc(mode==='erinnerung'?'Zahlungserinnerung':(d.nr||'Vorschau'))+'</b>'+
+    '<button class="ib" data-act="pvmail" aria-label="Per E-Mail">'+ic('mail')+'</button><button class="ib" data-act="pvshare" aria-label="Teilen">'+ic('share')+'</button><button class="ib" data-act="pvext" aria-label="In anderer App öffnen">'+ic('arrow')+'</button></div>'+
+    '<div class="pvpages" id="pvp"><div class="pvwait"><span class="spin"></span> Vorschau wird erstellt …</div></div>';
+  el.hidden=false;
   try{
-    var P=makePdf(d,mode),name=fileName(d,mode==='erinnerung'?'Erinnerung':'');
-    if(R)await R.open({data:pdfB64(P),name:name,mime:'application/pdf'});
-    else window.open(URL.createObjectURL(P.output('blob')),'_blank');
-  }catch(e){toast(errText(e).slice(0,200),6000);}
+    if(R&&R.render){
+      var r=await R.render({data:b64,width:Math.min(2000,Math.round(Math.max(window.innerWidth,400)*(window.devicePixelRatio||2)*1.4))});
+      if(!pv)return;
+      var pages=r.pages||[];
+      if(!pages.length)throw new Error('Keine Seiten');
+      $('#pvp').innerHTML=pages.map(function(p,i){return '<img src="data:image/jpeg;base64,'+p+'" alt="Seite '+(i+1)+'" data-act="pvzoom">';}).join('')+'<p class="pvhint">Tippen zum Vergrößern</p>';
+    }else{
+      $('#pvp').innerHTML='<iframe src="'+URL.createObjectURL(P.output('blob'))+'" title="PDF"></iframe>';
+    }
+  }catch(e){
+    $('#pvp').innerHTML='<div class="pvwait" style="flex-direction:column">Vorschau fehlgeschlagen: '+esc(errText(e).slice(0,200))+'<button class="btn pri" data-act="pvext">In PDF-App öffnen</button></div>';
+  }
+}
+function closePv(){pv=null;var el=$('#pv');el.hidden=true;el.innerHTML='';}
+async function pvExternal(){
+  if(!pv)return;
+  try{if(R)await R.open({data:pv.b64,name:pv.name,mime:'application/pdf'});else webDownload(pv.b64,pv.name,'application/pdf');}catch(e){toast(errText(e).slice(0,200),6000);}
 }
 function mailText(d,mode){
   var F=d.f||D.firm;
@@ -790,6 +813,11 @@ document.addEventListener('click',async function(e){
     case 'ddel-go':if(d){D.docs.splice(D.docs.indexOf(d),1);store();closeSheet();cur=null;back=[];go('docs');toast('Gelöscht.');}break;
     /* Fertiger Beleg */
     case 'pdf':if(d)openPdf(d);break;
+    case 'pvclose':closePv();break;
+    case 'pvext':pvExternal();break;
+    case 'pvshare':if(pv)sharePdf(pv.d,false,pv.mode);break;
+    case 'pvmail':if(pv)sharePdf(pv.d,true,pv.mode);break;
+    case 'pvzoom':b.classList.toggle('z');break;
     case 'share':if(d)sharePdf(d,false);break;
     case 'mail':if(d)sharePdf(d,true);break;
     case 'savepdf':if(d)savePdf(d);break;
@@ -797,7 +825,7 @@ document.addEventListener('click',async function(e){
     case 'paid-go':if(d){d.status='bezahlt';d.bezahltAm=$('#paidAt').value||today();store();closeSheet();renderShow();toast('Super, '+d.nr+' ist bezahlt.');}break;
     case 'unpaid':if(d){d.status='offen';delete d.bezahltAm;store();renderShow();}break;
     case 'remind':if(d)openSheet('<h3>Zahlungserinnerung</h3><p class="hint">Freundliches Schreiben mit Betrag, neuer Frist (7 Tage) und GiroCode.</p><div class="acts"><button class="btn" data-act="rem-pdf">'+ic('eye')+'Ansehen</button><button class="btn" data-act="rem-mail">'+ic('mail')+'Per E-Mail</button><button class="btn" data-act="rem-share">'+ic('share')+'Teilen</button><button class="btn" data-act="rem-save">'+ic('down')+'Speichern</button></div>');break;
-    case 'rem-pdf':if(d)openPdf(d,'erinnerung');break;
+    case 'rem-pdf':if(d){closeSheet();openPdf(d,'erinnerung');}break;
     case 'rem-mail':if(d){d.erinnert=today();store();sharePdf(d,true,'erinnerung');}break;
     case 'rem-share':if(d){d.erinnert=today();store();sharePdf(d,false,'erinnerung');}break;
     case 'rem-save':if(d)savePdf(d,false,'erinnerung');break;

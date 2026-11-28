@@ -5,6 +5,10 @@ import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.Color;
+import android.graphics.pdf.PdfRenderer;
+import android.os.ParcelFileDescriptor;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
@@ -19,6 +23,9 @@ import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
+import com.getcapacitor.JSArray;
+
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.OutputStream;
@@ -118,6 +125,7 @@ public class RechnungPlugin extends Plugin {
             Intent i = new Intent(Intent.ACTION_SEND);
             i.setType(mime);
             i.putExtra(Intent.EXTRA_STREAM, uri);
+            i.setClipData(android.content.ClipData.newRawUri(name, uri));
             String subject = call.getString("subject", "");
             String text = call.getString("text", "");
             String email = call.getString("email", "");
@@ -140,6 +148,44 @@ public class RechnungPlugin extends Plugin {
         }
     }
 
+    // Vorschau in der App: Android zeichnet jede PDF-Seite als Bild (weisser Hintergrund).
+    @PluginMethod
+    public void render(PluginCall call) {
+        final int width = Math.max(600, Math.min(2000, call.getInt("width", 1240)));
+        new Thread(() -> {
+            try {
+                byte[] b = bytes(call);
+                if (b.length < 200) {
+                    throw new Exception("PDF ist leer (" + b.length + " Bytes)");
+                }
+                File f = cacheFile("vorschau.pdf", b);
+                JSArray pages = new JSArray();
+                try (ParcelFileDescriptor fd = ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY);
+                     PdfRenderer r = new PdfRenderer(fd)) {
+                    int n = Math.min(r.getPageCount(), 30);
+                    for (int i = 0; i < n; i++) {
+                        try (PdfRenderer.Page pg = r.openPage(i)) {
+                            int h = Math.round(width * (float) pg.getHeight() / pg.getWidth());
+                            Bitmap bm = Bitmap.createBitmap(width, h, Bitmap.Config.ARGB_8888);
+                            bm.eraseColor(Color.WHITE);
+                            pg.render(bm, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
+                            ByteArrayOutputStream o = new ByteArrayOutputStream();
+                            bm.compress(Bitmap.CompressFormat.JPEG, 88, o);
+                            bm.recycle();
+                            pages.put(Base64.encodeToString(o.toByteArray(), Base64.NO_WRAP));
+                        }
+                    }
+                }
+                JSObject res = new JSObject();
+                res.put("pages", pages);
+                res.put("bytes", b.length);
+                call.resolve(res);
+            } catch (Exception e) {
+                call.reject(e.getMessage() == null ? "Vorschau fehlgeschlagen" : e.getMessage());
+            }
+        }).start();
+    }
+
     // Oeffnet die Datei in einer passenden App (PDF-Anzeige).
     @PluginMethod
     public void open(PluginCall call) {
@@ -148,7 +194,9 @@ public class RechnungPlugin extends Plugin {
             String mime = call.getString("mime", "application/pdf");
             File f = cacheFile(name, bytes(call));
             Intent i = new Intent(Intent.ACTION_VIEW);
-            i.setDataAndType(shareUri(f), mime);
+            Uri vu = shareUri(f);
+            i.setDataAndType(vu, mime);
+            i.setClipData(android.content.ClipData.newRawUri(name, vu));
             i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
             try {
                 getActivity().startActivity(i);
