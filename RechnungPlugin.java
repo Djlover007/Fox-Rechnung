@@ -1,0 +1,164 @@
+package de.foxrechnung.app;
+
+import android.content.ActivityNotFoundException;
+import android.content.ContentResolver;
+import android.content.ContentValues;
+import android.content.Context;
+import android.content.Intent;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Environment;
+import android.provider.MediaStore;
+import android.util.Base64;
+
+import androidx.core.content.FileProvider;
+
+import com.getcapacitor.JSObject;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginCall;
+import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.CapacitorPlugin;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.OutputStream;
+
+// Fox Rechnung: PDFs und Exporte speichern, teilen (z. B. per E-Mail) und oeffnen.
+@CapacitorPlugin(name = "Rechnung")
+public class RechnungPlugin extends Plugin {
+
+    private static final String FOLDER = "Fox Rechnung";
+
+    private static String clean(String name) {
+        String n = name == null ? "datei" : name.replaceAll("[\\\\/:*?\"<>|]", "_").trim();
+        return n.isEmpty() ? "datei" : n;
+    }
+
+    private byte[] bytes(PluginCall call) {
+        String data = call.getString("data", "");
+        return Base64.decode(data, Base64.DEFAULT);
+    }
+
+    private File cacheFile(String name, byte[] b) throws Exception {
+        File dir = new File(getContext().getCacheDir(), "teilen");
+        if (!dir.exists() && !dir.mkdirs()) {
+            throw new Exception("Zwischenspeicher nicht beschreibbar");
+        }
+        File f = new File(dir, clean(name));
+        try (FileOutputStream o = new FileOutputStream(f)) {
+            o.write(b);
+        }
+        return f;
+    }
+
+    private Uri shareUri(File f) {
+        Context ctx = getContext();
+        return FileProvider.getUriForFile(ctx, ctx.getPackageName() + ".foxupdate", f);
+    }
+
+    // Speichert in "Download/Fox Rechnung" (Unterordner nach Wunsch, z. B. "2026").
+    @PluginMethod
+    public void saveFile(PluginCall call) {
+        final String name = clean(call.getString("name", "datei.pdf"));
+        final String mime = call.getString("mime", "application/pdf");
+        final String sub = call.getString("folder", "");
+        new Thread(() -> {
+            try {
+                byte[] b = bytes(call);
+                String rel = FOLDER + (sub == null || sub.isEmpty() ? "" : "/" + clean(sub));
+                JSObject r = new JSObject();
+                if (Build.VERSION.SDK_INT >= 29) {
+                    ContentResolver cr = getContext().getContentResolver();
+                    ContentValues v = new ContentValues();
+                    v.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+                    v.put(MediaStore.MediaColumns.MIME_TYPE, mime);
+                    v.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/" + rel);
+                    v.put(MediaStore.MediaColumns.IS_PENDING, 1);
+                    Uri uri = cr.insert(MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), v);
+                    if (uri == null) {
+                        throw new Exception("Android hat das Speichern abgelehnt");
+                    }
+                    try (OutputStream o = cr.openOutputStream(uri)) {
+                        if (o == null) {
+                            throw new Exception("Datei nicht beschreibbar");
+                        }
+                        o.write(b);
+                    }
+                    v.clear();
+                    v.put(MediaStore.MediaColumns.IS_PENDING, 0);
+                    cr.update(uri, v, null, null);
+                    r.put("uri", uri.toString());
+                } else {
+                    File dir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), rel);
+                    if (!dir.exists() && !dir.mkdirs()) {
+                        throw new Exception("Ordner nicht anlegbar (Speicher-Berechtigung?)");
+                    }
+                    File f = new File(dir, name);
+                    try (FileOutputStream o = new FileOutputStream(f)) {
+                        o.write(b);
+                    }
+                    r.put("uri", Uri.fromFile(f).toString());
+                }
+                r.put("path", Environment.DIRECTORY_DOWNLOADS + "/" + rel + "/" + name);
+                call.resolve(r);
+            } catch (Exception e) {
+                call.reject(e.getMessage() == null ? "Speichern fehlgeschlagen" : e.getMessage());
+            }
+        }).start();
+    }
+
+    // Teilen-Menue (WhatsApp, Mail, Drive ...). Mit "email" wird die Empfaengeradresse vorausgefuellt.
+    @PluginMethod
+    public void share(PluginCall call) {
+        try {
+            String name = call.getString("name", "datei.pdf");
+            String mime = call.getString("mime", "application/pdf");
+            File f = cacheFile(name, bytes(call));
+            Uri uri = shareUri(f);
+            Intent i = new Intent(Intent.ACTION_SEND);
+            i.setType(mime);
+            i.putExtra(Intent.EXTRA_STREAM, uri);
+            String subject = call.getString("subject", "");
+            String text = call.getString("text", "");
+            String email = call.getString("email", "");
+            if (subject != null && !subject.isEmpty()) {
+                i.putExtra(Intent.EXTRA_SUBJECT, subject);
+            }
+            if (text != null && !text.isEmpty()) {
+                i.putExtra(Intent.EXTRA_TEXT, text);
+            }
+            if (email != null && !email.isEmpty()) {
+                i.putExtra(Intent.EXTRA_EMAIL, new String[]{email});
+            }
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            Intent ch = Intent.createChooser(i, call.getString("title", "Senden mit"));
+            ch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getActivity().startActivity(ch);
+            call.resolve();
+        } catch (Exception e) {
+            call.reject(e.getMessage() == null ? "Teilen fehlgeschlagen" : e.getMessage());
+        }
+    }
+
+    // Oeffnet die Datei in einer passenden App (PDF-Anzeige).
+    @PluginMethod
+    public void open(PluginCall call) {
+        try {
+            String name = call.getString("name", "datei.pdf");
+            String mime = call.getString("mime", "application/pdf");
+            File f = cacheFile(name, bytes(call));
+            Intent i = new Intent(Intent.ACTION_VIEW);
+            i.setDataAndType(shareUri(f), mime);
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+            try {
+                getActivity().startActivity(i);
+            } catch (ActivityNotFoundException ex) {
+                call.reject("Keine App zum Anzeigen von PDFs gefunden. Installiere z. B. Google PDF Viewer oder Adobe Acrobat.");
+                return;
+            }
+            call.resolve();
+        } catch (Exception e) {
+            call.reject(e.getMessage() == null ? "Öffnen fehlgeschlagen" : e.getMessage());
+        }
+    }
+}

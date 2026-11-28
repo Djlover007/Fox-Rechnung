@@ -1,0 +1,849 @@
+'use strict';
+/* ================= Grundlagen ================= */
+var REPO='__REPO__';
+function $(s,r){return (r||document).querySelector(s);}
+function $$(s,r){return Array.prototype.slice.call((r||document).querySelectorAll(s));}
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
+function ic(n){return '<svg class="i"><use href="#i-'+n+'"/></svg>';}
+function load(k,d){try{var v=localStorage.getItem(k);return v?JSON.parse(v):d;}catch(e){return d;}}
+var tT;function toast(m,ms){var t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(tT);tT=setTimeout(function(){t.classList.remove('on');},ms||3800);}
+function isNative(){try{return !!(window.Capacitor&&Capacitor.isNativePlatform&&Capacitor.isNativePlatform());}catch(e){return false;}}
+function plug(name){if(!isNative())return null;try{return (Capacitor.Plugins&&Capacitor.Plugins[name])||Capacitor.registerPlugin(name);}catch(e){return null;}}
+async function fetchT(url,opt,ms){var ctl=new AbortController(),t=setTimeout(function(){ctl.abort();},ms||15000);try{return await fetch(url,Object.assign({signal:ctl.signal},opt||{}));}finally{clearTimeout(t);}}
+function errText(e){return String((e&&e.message)||e||'Unbekannter Fehler');}
+function mb(b){if(!b)return '';return b<1048576?Math.max(1,Math.round(b/1024))+' KB':(b/1048576).toFixed(1).replace('.',',')+' MB';}
+function uid(){return Date.now().toString(36)+Math.random().toString(36).slice(2,7);}
+function pad(n,l){n=String(n);while(n.length<l)n='0'+n;return n;}
+function iso(dt){return dt.getFullYear()+'-'+pad(dt.getMonth()+1,2)+'-'+pad(dt.getDate(),2);}
+function today(){return iso(new Date());}
+function addDays(s,n){var p=String(s||today()).split('-'),dt=new Date(+p[0],+p[1]-1,+p[2]);dt.setDate(dt.getDate()+(+n||0));return iso(dt);}
+function dDE(s){if(!s)return '';var p=String(s).split('-');return p.length===3?p[2]+'.'+p[1]+'.'+p[0]:s;}
+/* Geld immer in Cent rechnen */
+function cents(eur){return Math.round((+eur||0)*100);}
+function money(c){var neg=c<0;c=Math.abs(Math.round(c));var e=String(Math.floor(c/100)).replace(/\B(?=(\d{3})+(?!\d))/g,'.');return (neg?'-':'')+e+','+pad(c%100,2);}
+function eur(c){return money(c)+' €';}
+function num(s){if(typeof s==='number')return s;s=String(s==null?'':s).replace(/\s|€/g,'');if(s.indexOf(',')>=0)s=s.replace(/\./g,'').replace(',','.');var n=parseFloat(s);return isFinite(n)?n:0;}
+function nf(n){n=+n||0;return (Math.round(n*1000)/1000).toString().replace('.',',');}
+function pf(n){return (n==null||n==='')?'':(Math.round((+n||0)*100)/100).toFixed(2).replace('.',',');}
+
+/* ================= Daten ================= */
+var DEF={ku:true,ziel:14,gueltig:30,preRE:'RE-',preAN:'AN-',ust:19,giro:true,autoPdf:true,autoUpd:true,
+  introRE:'Vielen Dank für Ihren Auftrag. Hiermit stelle ich Ihnen folgende Leistungen in Rechnung:',
+  outroRE:'Vielen Dank für die gute Zusammenarbeit.',
+  introAN:'Vielen Dank für Ihre Anfrage. Gerne biete ich Ihnen folgende Leistungen an:',
+  outroAN:'Ich freue mich auf Ihren Auftrag.',
+  mail:'Guten Tag,\n\nanbei erhalten Sie {beleg} {nr}.\n\nViele Grüße\n{name}'};
+var D=load('fr-data',null)||{};
+D.firm=D.firm||{};D.kunden=D.kunden||[];D.artikel=D.artikel||[];D.docs=D.docs||[];D.seq=D.seq||{};
+D.set=Object.assign({},DEF,D.set||{});
+function store(){try{localStorage.setItem('fr-data',JSON.stringify(D));return true;}catch(e){toast('Speicher voll! Logo verkleinern oder über Einstellungen › Daten eine Sicherung machen.',7000);return false;}}
+var TYP={RE:'Rechnung',AN:'Angebot',ST:'Stornorechnung'};
+var STL={entwurf:['Entwurf',''],offen:['Offen','blue'],ueber:['Überfällig','bad'],bezahlt:['Bezahlt','good'],storniert:['Storniert',''],storno:['Storno',''],angenommen:['Angenommen','good'],abgelehnt:['Abgelehnt','bad'],abgelaufen:['Abgelaufen','']};
+function getDoc(id){for(var i=0;i<D.docs.length;i++)if(D.docs[i].id===id)return D.docs[i];return null;}
+function getK(id){for(var i=0;i<D.kunden.length;i++)if(D.kunden[i].id===id)return D.kunden[i];return null;}
+function getA(id){for(var i=0;i<D.artikel.length;i++)if(D.artikel[i].id===id)return D.artikel[i];return null;}
+function kOf(d){return d.k||getK(d.kundeId);}
+function kuOf(d){return d.status==='entwurf'?!!D.set.ku:!!d.ku;}
+function kName(k){return k?(k.firma||k.name||'Ohne Namen'):'';}
+function due(d){return addDays(d.datum,d.ziel);}
+function stat(d){
+  if(d.typ==='RE'&&d.status==='offen'&&due(d)<today())return 'ueber';
+  if(d.typ==='AN'&&d.status==='offen'&&addDays(d.datum,d.gueltig)<today())return 'abgelaufen';
+  return d.status;
+}
+function pill(d){var s=STL[stat(d)]||[d.status,''];return '<span class="st '+s[1]+'">'+s[0]+'</span>';}
+function calc(d){
+  var ku=kuOf(d),net=0,by={};
+  (d.pos||[]).forEach(function(p){var l=Math.round((+p.m||0)*cents(p.p));net+=l;if(!ku){var r=+p.u||0;by[r]=(by[r]||0)+l;}});
+  var tax=0,groups=[];
+  if(!ku)Object.keys(by).sort(function(a,b){return b-a;}).forEach(function(r){var t=Math.round(by[r]*(+r)/100);tax+=t;groups.push({r:+r,base:by[r],tax:t});});
+  return {net:net,tax:tax,gross:net+tax,groups:groups,ku:ku};
+}
+function lineC(p){return Math.round((+p.m||0)*cents(p.p));}
+function seqKey(typ,date){return (typ==='AN'?'AN':'RE')+'-'+String(date||today()).slice(0,4);}
+function fmtNr(typ,year,n){return (typ==='AN'?D.set.preAN:D.set.preRE)+year+'-'+pad(n,3);}
+function nextNr(typ,date){
+  var key=seqKey(typ,date),year=key.slice(-4),n=(D.seq[key]||0)+1;
+  var used={};D.docs.forEach(function(x){if(x.nr)used[x.nr]=1;});
+  while(used[fmtNr(typ,year,n)])n++;
+  return {nr:fmtNr(typ,year,n),key:key,n:n};
+}
+function peekNr(typ){return nextNr(typ,today()).nr;}
+function docName(d){return d.typ==='ST'?'Stornorechnung':TYP[d.typ];}
+function yearOf(d){return String(d.datum||'').slice(0,4);}
+/* Umsatz zählt: fertige Rechnungen + Stornos (negativ) */
+function isUms(d){return (d.typ==='RE'||d.typ==='ST')&&d.status!=='entwurf';}
+function safe(s){return String(s||'').replace(/[\\\/:*?"<>|\n\r]+/g,' ').replace(/\s+/g,' ').trim().slice(0,80);}
+function fileName(d,extra){var k=kOf(d);return safe((extra?extra+' ':'')+(d.nr||('Entwurf '+docName(d)))+(k?' '+kName(k):''))+'.pdf';}
+
+/* ================= Navigation ================= */
+var view=load('fr-view','home'),cur=null,back=[],docFilter='alle',docQ='',kQ='',aQ='';
+if(['home','docs','kunden','artikel'].indexOf(view)<0)view='home';
+function go(v,id){
+  if(view==='edit'&&cur&&v!=='edit')cleanupDraft(cur);
+  if(v==='edit'||v==='show'){if(view!=='edit'&&view!=='show')back=[view];cur=id;}
+  else{back=[];try{localStorage.setItem('fr-view',JSON.stringify(v));}catch(e){}}
+  view=v;render();$('#main').scrollTop=0;
+}
+function goBack(){var b=back.pop()||'docs';go(b);}
+window.foxBack=function(){
+  if($('#sheet').classList.contains('open')){closeSheet();return true;}
+  if(view==='edit'||view==='show'){goBack();return true;}
+  if(view!=='home'){go('home');return true;}
+  return false;
+};
+function render(){
+  var tab=(view==='edit'||view==='show')?'docs':view;
+  $$('.bnav button').forEach(function(b){if(b.dataset.tab===tab)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});
+  if(view==='home')renderHome();
+  else if(view==='docs')renderDocs();
+  else if(view==='kunden')renderKunden();
+  else if(view==='artikel')renderArtikel();
+  else if(view==='edit')renderEdit();
+  else if(view==='show')renderShow();
+}
+
+/* ================= Start ================= */
+function firmReady(){var f=D.firm;return !!(f.name&&f.str&&f.ort);}
+function renderHome(){
+  var y=today().slice(0,4),t=today(),open=0,openN=0,over=0,overN=0,ums=0,paid=0,months=[0,0,0,0,0,0,0,0,0,0,0,0];
+  var openList=[];
+  D.docs.forEach(function(d){
+    if(d.typ==='RE'&&d.status==='offen'){var g=calc(d).gross;open+=g;openN++;openList.push(d);if(due(d)<t){over+=g;overN++;}}
+    if(isUms(d)&&yearOf(d)===y){var c=calc(d);ums+=c.gross;months[+d.datum.slice(5,7)-1]+=c.gross;if(d.status==='bezahlt')paid+=c.gross;}
+  });
+  openList.sort(function(a,b){return due(a)<due(b)?-1:1;});
+  var h='<div class="view">';
+  if(!firmReady())h+='<div class="note"><b>Willkommen!</b> Trag zuerst deine Firmendaten ein. Sie stehen auf jeder Rechnung.<div class="row" style="margin-top:10px"><button class="btn pri sm" data-act="set-firm">Firmendaten eintragen</button></div></div>';
+  h+='<div class="newrow"><button class="btn pri" data-act="new" data-t="RE">'+ic('plus')+'Neue Rechnung</button><button class="btn" data-act="new" data-t="AN">'+ic('plus')+'Angebot</button></div>';
+  h+='<div class="tiles">'+
+    '<button class="tile" data-act="filter" data-f="offen"><small>Offen ('+openN+')</small><b>'+eur(open)+'</b></button>'+
+    '<button class="tile'+(overN?' warn':'')+'" data-act="filter" data-f="ueber"><small>Überfällig ('+overN+')</small><b>'+eur(over)+'</b></button>'+
+    '<div class="tile"><small>Umsatz '+y+'</small><b>'+eur(ums)+'</b></div>'+
+    '<div class="tile ok"><small>Bezahlt '+y+'</small><b>'+eur(paid)+'</b></div></div>';
+  if(D.set.ku){
+    var lim=2500000,pc=Math.min(100,Math.round(ums/lim*100));
+    h+='<div class="box"><div class="kpi"><b>Kleinunternehmer-Grenze '+y+'</b><small class="hint">'+pc+' %</small></div>'+
+      '<div class="prog"><i style="width:'+pc+'%;'+(pc>=90?'background:var(--bad)':'')+'"></i></div>'+
+      '<p class="hint">'+eur(ums)+' von 25.000 €. Bleibst du '+y+' darunter, darfst du '+(+y+1)+' Kleinunternehmer bleiben. Bei über 100.000 € im laufenden Jahr endet die Regel sofort. Im Zweifel frag deinen Steuerberater.</p></div>';
+  }
+  var mx=Math.max.apply(null,months.concat([1]));
+  h+='<div class="box"><p class="lbl" style="margin:0">Umsatz pro Monat '+y+'</p><div><div class="bars">'+months.map(function(m){return '<i class="'+(m>0?'':'zero')+'" style="height:'+Math.max(3,Math.round(Math.max(0,m)/mx*90))+'px" title="'+eur(m)+'"></i>';}).join('')+'</div>'+
+    '<div class="blbl">'+'JFMAMJJASOND'.split('').map(function(c){return '<span>'+c+'</span>';}).join('')+'</div></div></div>';
+  if(openList.length){h+='<p class="lbl" style="margin:4px 0 -6px">Offene Rechnungen</p><div class="list">'+openList.slice(0,6).map(docRow).join('')+'</div>';}
+  else if(!D.docs.length)h+='<div class="empty"><svg viewBox="0 0 112 108"><use href="#fox"/></svg><div>Noch keine Belege. Tippe auf <b>Neue Rechnung</b>.</div></div>';
+  $('#main').innerHTML=h+'</div>';
+}
+function docRow(d){
+  var k=kOf(d),c=calc(d),s=stat(d),sub=dDE(d.datum);
+  if(d.typ==='RE'&&d.status==='offen')sub+=' · fällig '+dDE(due(d));
+  return '<button class="drow" data-act="open" data-id="'+d.id+'"><div class="tx"><b>'+esc(kName(k)||'Kein Kunde')+'</b><small>'+esc((d.nr||'Entwurf')+' · '+docName(d))+'</small><small>'+sub+'</small></div>'+
+    '<div class="am"><b'+(s==='ueber'?' style="color:var(--bad)"':'')+'>'+eur(c.gross)+'</b>'+pill(d)+'</div></button>';
+}
+
+/* ================= Belege ================= */
+var FIL=[['alle','Alle'],['entwurf','Entwürfe'],['offen','Offen'],['ueber','Überfällig'],['bezahlt','Bezahlt'],['AN','Angebote'],['ST','Storno']];
+function docMatch(d){
+  var s=stat(d);
+  if(docFilter==='entwurf'&&d.status!=='entwurf')return false;
+  if(docFilter==='offen'&&!(d.typ==='RE'&&(s==='offen'||s==='ueber')))return false;
+  if(docFilter==='ueber'&&s!=='ueber')return false;
+  if(docFilter==='bezahlt'&&s!=='bezahlt')return false;
+  if(docFilter==='AN'&&d.typ!=='AN')return false;
+  if(docFilter==='ST'&&!(d.typ==='ST'||d.status==='storniert'))return false;
+  if(docQ){var k=kOf(d),q=docQ.toLowerCase();if(((d.nr||'')+' '+kName(k)+' '+(d.betreff||'')+' '+(d.pos||[]).map(function(p){return p.t;}).join(' ')).toLowerCase().indexOf(q)<0)return false;}
+  return true;
+}
+function renderDocs(){
+  var list=D.docs.filter(docMatch).sort(function(a,b){return (b.datum||'').localeCompare(a.datum||'')||(b.nr||'~').localeCompare(a.nr||'~');});
+  var sum=0;list.forEach(function(d){if(d.typ!=='AN'||docFilter==='AN')sum+=calc(d).gross;});
+  var h='<div class="view"><div class="newrow"><button class="btn pri" data-act="new" data-t="RE">'+ic('plus')+'Neue Rechnung</button><button class="btn" data-act="new" data-t="AN">'+ic('plus')+'Angebot</button></div>'+
+    '<div class="srch">'+ic('search')+'<input type="search" id="docQ" placeholder="Suchen: Nummer, Kunde, Leistung" value="'+esc(docQ)+'"></div>'+
+    '<div class="chips scroll">'+FIL.map(function(f){return '<button class="chip" data-act="filter" data-f="'+f[0]+'" aria-pressed="'+(docFilter===f[0])+'">'+f[1]+'</button>';}).join('')+'</div>';
+  h+='<div id="docList">'+docListHtml(list,sum)+'</div></div>';
+  $('#main').innerHTML=h;
+}
+function docListHtml(list,sum){
+  if(!list.length)return '<div class="empty">'+ic('doc')+'<div>Keine Belege gefunden.</div></div>';
+  return '<p class="hint" style="margin-bottom:8px">'+list.length+' Beleg'+(list.length===1?'':'e')+(docFilter!=='alle'?' · zusammen '+eur(sum):'')+'</p><div class="list">'+list.map(docRow).join('')+'</div>';
+}
+
+/* ================= Kunden ================= */
+function kUms(id){var s=0;D.docs.forEach(function(d){if(isUms(d)&&(d.kundeId===id))s+=calc(d).gross;});return s;}
+function renderKunden(){
+  var q=kQ.toLowerCase(),list=D.kunden.filter(function(k){return !q||[k.firma,k.name,k.ort,k.nr,k.email].join(' ').toLowerCase().indexOf(q)>=0;})
+    .sort(function(a,b){return kName(a).localeCompare(kName(b),'de');});
+  var h='<div class="view"><button class="btn pri wide" data-act="kunde-new">'+ic('plus')+'Neuer Kunde</button>'+
+    (D.kunden.length>4?'<div class="srch">'+ic('search')+'<input type="search" id="kQ" placeholder="Kunden suchen" value="'+esc(kQ)+'"></div>':'')+'<div class="list" id="kList">';
+  if(!list.length)h+='<div class="empty">'+ic('users')+'<div>'+(D.kunden.length?'Kein Kunde gefunden.':'Noch keine Kunden. Leg deinen ersten Kunden an.')+'</div></div>';
+  list.forEach(function(k){
+    h+='<button class="drow" data-act="kunde" data-id="'+k.id+'"><div class="tx"><b>'+esc(kName(k))+'</b><small>'+esc([k.nr,k.firma&&k.name?k.name:'',[k.plz,k.ort].join(' ').trim()].filter(Boolean).join(' · '))+'</small></div><div class="am"><b>'+eur(kUms(k.id))+'</b><small class="hint">Umsatz</small></div></button>';
+  });
+  $('#main').innerHTML=h+'</div></div>';
+}
+var KF=[['firma','Firma','text','z. B. Müller GmbH (leer bei Privatperson)'],['name','Name / Ansprechpartner','text','Vor- und Nachname'],['str','Straße und Hausnummer','text',''],['plz','PLZ','text',''],['ort','Ort','text',''],['land','Land','text','Deutschland'],['email','E-Mail','email','für den Versand der Rechnung'],['tel','Telefon','tel',''],['ustid','USt-IdNr. des Kunden','text','nur bei Firmen im EU-Ausland nötig'],['notiz','Notiz','text','nur für dich']];
+function field(f,val,attr){
+  return '<label class="fl"><span>'+f[1]+'</span><input type="'+f[2]+'" '+attr+'="'+f[0]+'" value="'+esc(val==null?'':val)+'" placeholder="'+esc(f[3]||'')+'"'+(f[2]==='email'?' autocapitalize="off"':'')+'></label>';
+}
+var kAfter=null;
+function kundeSheet(id,after){
+  kAfter=after||null;
+  var k=id?getK(id):{};if(!k)return;
+  var used=id&&D.docs.some(function(d){return d.kundeId===id;});
+  var h='<h3>'+(id?'Kunde bearbeiten':'Neuer Kunde')+'</h3>'+(k.nr?'<p class="hint">Kundennummer '+esc(k.nr)+'</p>':'')+'<div class="srow">';
+  KF.forEach(function(f,i){
+    if(f[0]==='plz'){h+='<div class="g2" style="grid-template-columns:1fr 2fr">'+field(f,k.plz,'data-k')+field(KF[i+1],k.ort,'data-k')+'</div>';return;}
+    if(f[0]==='ort')return;
+    h+=field(f,k[f[0]],'data-k');
+  });
+  h+='</div><button class="btn pri wide" data-act="kunde-save" data-id="'+(id||'')+'">'+ic('check')+'Speichern</button>';
+  if(id&&!kAfter)h+='<button class="btn wide" data-act="new" data-t="RE" data-k="'+id+'">'+ic('plus')+'Rechnung für diesen Kunden</button>';
+  if(id&&!used)h+='<button class="lnk" data-act="kunde-del" data-id="'+id+'">Kunde löschen</button>';
+  else if(id)h+='<p class="hint" style="text-align:center">Kunden mit Belegen bleiben gespeichert. Fertige Rechnungen behalten die Adresse von damals.</p>';
+  openSheet(h);
+}
+function kundeSave(id){
+  var k=id?getK(id):{id:uid()};
+  $$('[data-k]',$('#sheet')).forEach(function(el){if(el.tagName==='INPUT')k[el.dataset.k]=el.value.trim();});
+  if(!k.firma&&!k.name){toast('Bitte Firma oder Name eintragen.');return;}
+  if(!id){D.seq.K=(D.seq.K||1000)+1;k.nr='K-'+D.seq.K;D.kunden.push(k);}
+  store();closeSheet();toast('Kunde gespeichert.');
+  if(kAfter){var d=getDoc(kAfter);if(d){d.kundeId=k.id;store();}kAfter=null;render();return;}
+  render();
+}
+
+/* ================= Artikel ================= */
+function renderArtikel(){
+  var q=aQ.toLowerCase(),list=D.artikel.filter(function(a){return !q||(a.name+' '+(a.beschr||'')).toLowerCase().indexOf(q)>=0;}).sort(function(a,b){return a.name.localeCompare(b.name,'de');});
+  var h='<div class="view"><button class="btn pri wide" data-act="art-new">'+ic('plus')+'Neuer Artikel / Leistung</button>'+
+    '<p class="hint">Häufige Leistungen hier speichern, dann fügst du sie in der Rechnung mit einem Tipp ein.</p>'+
+    (D.artikel.length>4?'<div class="srch">'+ic('search')+'<input type="search" id="aQ" placeholder="Artikel suchen" value="'+esc(aQ)+'"></div>':'')+'<div class="list">';
+  if(!list.length)h+='<div class="empty">'+ic('box')+'<div>'+(D.artikel.length?'Nichts gefunden.':'Noch keine Artikel.')+'</div></div>';
+  list.forEach(function(a){h+='<button class="drow" data-act="art" data-id="'+a.id+'"><div class="tx"><b>'+esc(a.name)+'</b><small>'+esc(a.beschr||'')+'</small></div><div class="am"><b>'+eur(cents(a.preis))+'</b><small class="hint">pro '+esc(a.einheit||'Stück')+'</small></div></button>';});
+  $('#main').innerHTML=h+'</div></div>';
+}
+function artSheet(id){
+  var a=id?getA(id):{einheit:'Stück',ust:D.set.ust};if(!a)return;
+  openSheet('<h3>'+(id?'Artikel bearbeiten':'Neuer Artikel')+'</h3><div class="srow">'+
+    '<label class="fl"><span>Bezeichnung</span><input type="text" data-a="name" value="'+esc(a.name||'')+'" placeholder="z. B. Arbeitsstunde"></label>'+
+    '<label class="fl"><span>Beschreibung</span><textarea data-a="beschr" placeholder="optional, erscheint unter der Bezeichnung">'+esc(a.beschr||'')+'</textarea></label>'+
+    '<div class="g2"><label class="fl"><span>Preis in €'+(D.set.ku?'':' (netto)')+'</span><input type="text" inputmode="decimal" data-a="preis" value="'+pf(a.preis)+'" placeholder="0,00"></label>'+
+    '<label class="fl"><span>Einheit</span><input type="text" list="units" data-a="einheit" value="'+esc(a.einheit||'')+'"></label></div>'+
+    (D.set.ku?'':'<label class="fl"><span>Umsatzsteuer</span>'+ustSelect(a.ust,'data-a="ust"')+'</label>')+
+    '</div><button class="btn pri wide" data-act="art-save" data-id="'+(id||'')+'">'+ic('check')+'Speichern</button>'+
+    (id?'<button class="lnk" data-act="art-del" data-id="'+id+'">Artikel löschen</button>':''));
+}
+function ustSelect(v,attr){v=v==null?D.set.ust:+v;return '<select '+attr+'>'+[19,7,0].map(function(r){return '<option value="'+r+'"'+(v===r?' selected':'')+'>'+r+' %</option>';}).join('')+'</select>';}
+function artSave(id){
+  var a=id?getA(id):{id:uid()};
+  $$('[data-a]',$('#sheet')).forEach(function(el){var k=el.dataset.a;a[k]=k==='preis'?num(el.value):k==='ust'?+el.value:el.value.trim();});
+  if(!a.name){toast('Bitte eine Bezeichnung eintragen.');return;}
+  if(!id)D.artikel.push(a);
+  store();closeSheet();render();toast('Artikel gespeichert.');
+}
+
+/* ================= Beleg bearbeiten (Entwurf) ================= */
+function newDoc(typ,kundeId){
+  var d={id:uid(),typ:typ,status:'entwurf',kundeId:kundeId||'',datum:today(),leistung:today(),leistungBis:'',ziel:+D.set.ziel,gueltig:+D.set.gueltig,betreff:'',
+    intro:D.set['intro'+typ]||'',outro:D.set['outro'+typ]||'',pos:[{t:'',d:'',m:1,e:'Stück',p:0,u:+D.set.ust}],created:Date.now()};
+  D.docs.unshift(d);store();closeSheet();go('edit',d.id);
+}
+function isEmptyDraft(d){return d&&d.status==='entwurf'&&!d.kundeId&&!(d.pos||[]).some(function(p){return p.t||cents(p.p);});}
+function cleanupDraft(id){var d=getDoc(id);if(isEmptyDraft(d)){D.docs.splice(D.docs.indexOf(d),1);store();}}
+function renderEdit(){
+  var d=getDoc(cur);if(!d){go('docs');return;}
+  if(d.status!=='entwurf'){view='show';renderShow();return;}
+  var k=kOf(d),ku=kuOf(d);
+  var h='<div class="view f"><div class="topbar"><button class="ib" data-act="back" aria-label="Zurück">'+ic('back')+'</button><h2>'+docName(d)+' <small class="hint" style="font-weight:600">Entwurf</small></h2></div>';
+  if(d.typ!=='ST')h+='<div class="chips"><button class="chip" data-act="etyp" data-t="RE" aria-pressed="'+(d.typ==='RE')+'">Rechnung</button><button class="chip" data-act="etyp" data-t="AN" aria-pressed="'+(d.typ==='AN')+'">Angebot</button></div>';
+  h+='<div class="box"><p class="lbl" style="margin:0">Kunde</p>';
+  if(k)h+='<div class="kbox"><div class="tx"><b>'+esc(kName(k))+'</b><small>'+esc([k.firma?k.name:'',k.str,[k.plz,k.ort].join(' ').trim()].filter(Boolean).join(', '))+'</small></div><button class="btn sm" data-act="pickk">Ändern</button></div>';
+  else h+='<button class="btn pri wide" data-act="pickk">'+ic('users')+'Kunde wählen</button>';
+  h+='</div><div class="box"><div class="g2"><label class="fl"><span>'+(d.typ==='AN'?'Angebotsdatum':'Rechnungsdatum')+'</span><input type="date" data-f="datum" value="'+esc(d.datum)+'"></label>';
+  if(d.typ==='AN')h+='<label class="fl"><span>Gültig (Tage)</span><input type="number" inputmode="numeric" min="0" data-f="gueltig" value="'+esc(d.gueltig)+'"></label></div>';
+  else h+='<label class="fl"><span>Zahlungsziel (Tage)</span><input type="number" inputmode="numeric" min="0" data-f="ziel" value="'+esc(d.ziel)+'"></label></div>'+
+    '<div class="g2"><label class="fl"><span>Leistungsdatum</span><input type="date" data-f="leistung" value="'+esc(d.leistung)+'"></label><label class="fl"><span>bis (bei Zeitraum)</span><input type="date" data-f="leistungBis" value="'+esc(d.leistungBis||'')+'"></label></div>';
+  h+='<label class="fl"><span>Betreff (optional)</span><input type="text" data-f="betreff" value="'+esc(d.betreff||'')+'" placeholder="z. B. Gartenarbeiten Mai"></label>'+
+    '<label class="fl"><span>Text oben</span><textarea data-f="intro">'+esc(d.intro||'')+'</textarea></label></div>';
+  h+='<p class="lbl" style="margin:4px 0 -6px">Positionen</p><div class="list" id="posList">'+d.pos.map(function(p,i){return posHtml(p,i,ku,d.pos.length);}).join('')+'</div>'+
+    '<div class="g2"><button class="btn" data-act="padd">'+ic('plus')+'Position</button><button class="btn" data-act="pickart">'+ic('box')+'Aus Artikeln</button></div>';
+  h+='<div class="box"><label class="fl"><span>Text unten</span><textarea data-f="outro">'+esc(d.outro||'')+'</textarea></label></div>';
+  h+='<div class="box"><div class="sum" id="sum">'+sumHtml(d)+'</div></div>';
+  h+='<div class="g2"><button class="btn" data-act="preview">'+ic('eye')+'Vorschau</button><button class="btn pri" data-act="finish">'+ic('check')+'Fertigstellen</button></div>'+
+    '<p class="hint" style="text-align:center">Wird automatisch gespeichert.</p><button class="lnk" data-act="ddel">Entwurf löschen</button></div>';
+  $('#main').innerHTML=h;
+}
+function posHtml(p,i,ku,n){
+  return '<div class="pos" data-i="'+i+'"><div class="ph"><b>Position '+(i+1)+'</b>'+
+    (i>0?'<button class="ib sm" data-act="pup" data-i="'+i+'" aria-label="Nach oben">'+ic('up')+'</button>':'')+
+    (n>1?'<button class="ib sm" data-act="pdel" data-i="'+i+'" aria-label="Position löschen">'+ic('trash')+'</button>':'')+'</div>'+
+    '<input type="text" data-p="t" data-i="'+i+'" value="'+esc(p.t)+'" placeholder="Leistung / Artikel">'+
+    '<textarea data-p="d" data-i="'+i+'" placeholder="Beschreibung (optional)" style="min-height:52px">'+esc(p.d||'')+'</textarea>'+
+    '<div class="g3"><label class="fl"><span>Menge</span><input type="text" inputmode="decimal" data-p="m" data-i="'+i+'" value="'+nf(p.m)+'"></label>'+
+    '<label class="fl"><span>Einheit</span><input type="text" list="units" data-p="e" data-i="'+i+'" value="'+esc(p.e||'')+'"></label>'+
+    '<label class="fl"><span>Preis €'+(ku?'':' netto')+'</span><input type="text" inputmode="decimal" data-p="p" data-i="'+i+'" value="'+(cents(p.p)?pf(p.p):'')+'" placeholder="0,00"></label></div>'+
+    '<div class="row" style="justify-content:space-between">'+(ku?'<span></span>':'<label class="row" style="gap:6px;flex:none"><small class="hint">USt.</small>'+ustSelect(p.u,'data-p="u" data-i="'+i+'" style="width:96px;height:38px"')+'</label>')+
+    '<span class="lt" id="lt'+i+'">'+eur(lineC(p))+'</span></div></div>';
+}
+function sumHtml(d){
+  var c=calc(d),h='';
+  if(c.ku)h+='<div class="tot"><span>Gesamt</span><span>'+eur(c.gross)+'</span></div><small>Ohne Umsatzsteuer (Kleinunternehmer, § 19 UStG)</small>';
+  else{h+='<div><span>Netto</span><span>'+eur(c.net)+'</span></div>';c.groups.forEach(function(g){h+='<div><span>USt. '+g.r+' %</span><span>'+eur(g.tax)+'</span></div>';});h+='<div class="tot"><span>Gesamt</span><span>'+eur(c.gross)+'</span></div>';}
+  return h;
+}
+var saveT;function saveSoon(){clearTimeout(saveT);saveT=setTimeout(store,400);}
+document.addEventListener('input',function(e){
+  var el=e.target;
+  if(el.id==='docQ'){docQ=el.value;var list=D.docs.filter(docMatch).sort(function(a,b){return (b.datum||'').localeCompare(a.datum||'');}),s=0;list.forEach(function(d){s+=calc(d).gross;});$('#docList').innerHTML=docListHtml(list,s);return;}
+  if(el.id==='kQ'){kQ=el.value;renderKunden();var q=$('#kQ');q.focus();q.setSelectionRange(q.value.length,q.value.length);return;}
+  if(el.id==='aQ'){aQ=el.value;renderArtikel();var q2=$('#aQ');q2.focus();q2.setSelectionRange(q2.value.length,q2.value.length);return;}
+  if(el.id==='pickQ'){pickFilter(el.value);return;}
+  if(view!=='edit')return;
+  var d=getDoc(cur);if(!d||d.status!=='entwurf')return;
+  if(el.dataset.f){var f=el.dataset.f;d[f]=(f==='ziel'||f==='gueltig')?Math.max(0,parseInt(el.value,10)||0):el.value;saveSoon();return;}
+  if(el.dataset.p){var p=d.pos[+el.dataset.i];if(!p)return;var k=el.dataset.p;
+    p[k]=(k==='m'||k==='p')?num(el.value):k==='u'?+el.value:el.value;
+    var lt=$('#lt'+el.dataset.i);if(lt)lt.textContent=eur(lineC(p));
+    $('#sum').innerHTML=sumHtml(d);saveSoon();}
+});
+document.addEventListener('change',function(e){if(e.target.dataset&&e.target.dataset.p==='u'){e.target.dispatchEvent(new Event('input',{bubbles:true}));}});
+
+/* Auswahl-Blätter */
+var pickMode='';
+function pickKunde(){
+  pickMode='k';
+  openSheet('<h3>Kunde wählen</h3><button class="btn pri wide" data-act="kunde-new-for">'+ic('plus')+'Neuer Kunde</button>'+
+    (D.kunden.length>5?'<div class="srch">'+ic('search')+'<input type="search" id="pickQ" placeholder="Suchen"></div>':'')+'<div class="list" id="pickList"></div>');
+  pickFilter('');
+}
+function pickArtikel(){
+  if(!D.artikel.length){toast('Noch keine Artikel. Leg sie unter „Artikel“ an.');return;}
+  pickMode='a';
+  openSheet('<h3>Artikel einfügen</h3>'+(D.artikel.length>5?'<div class="srch">'+ic('search')+'<input type="search" id="pickQ" placeholder="Suchen"></div>':'')+'<div class="list" id="pickList"></div>');
+  pickFilter('');
+}
+function pickFilter(q){
+  q=String(q||'').toLowerCase();var h='';
+  if(pickMode==='k')D.kunden.slice().sort(function(a,b){return kName(a).localeCompare(kName(b),'de');}).forEach(function(k){
+    if(q&&[k.firma,k.name,k.ort,k.nr].join(' ').toLowerCase().indexOf(q)<0)return;
+    h+='<button class="drow" data-act="setk" data-id="'+k.id+'"><div class="tx"><b>'+esc(kName(k))+'</b><small>'+esc([k.nr,k.ort].filter(Boolean).join(' · '))+'</small></div></button>';});
+  else D.artikel.slice().sort(function(a,b){return a.name.localeCompare(b.name,'de');}).forEach(function(a){
+    if(q&&(a.name+' '+(a.beschr||'')).toLowerCase().indexOf(q)<0)return;
+    h+='<button class="drow" data-act="seta" data-id="'+a.id+'"><div class="tx"><b>'+esc(a.name)+'</b><small>'+esc(a.beschr||'')+'</small></div><div class="am"><b>'+eur(cents(a.preis))+'</b></div></button>';});
+  $('#pickList').innerHTML=h||'<p class="hint">Nichts gefunden.</p>';
+}
+
+/* Fertigstellen */
+function checkDoc(d){
+  var miss=[];var f=D.firm;
+  if(!f.name||!f.str||!f.plz||!f.ort)miss.push('deine Firmendaten (Name und Adresse)');
+  if(d.typ!=='AN'&&!f.stnr&&!f.ustid)miss.push('deine Steuernummer oder USt-IdNr. (Pflicht auf Rechnungen)');
+  if(!d.kundeId||!getK(d.kundeId))miss.push('einen Kunden');
+  if(!d.datum)miss.push('das Datum');
+  if(!d.pos.some(function(p){return p.t&&(+p.m);}))miss.push('mindestens eine Position mit Bezeichnung und Menge');
+  if(d.pos.some(function(p){return !p.t&&cents(p.p);}))miss.push('eine Bezeichnung für jede Position mit Preis');
+  return miss;
+}
+function finishSheet(){
+  var d=getDoc(cur);if(!d)return;
+  var miss=checkDoc(d);
+  if(miss.length){
+    var needFirm=miss.some(function(m){return /Firmendaten|Steuernummer/.test(m);});
+    openSheet('<h3>Da fehlt noch etwas</h3><div class="srow"><small style="color:var(--fg)">Bitte ergänze:</small><ul style="margin:0;padding-left:20px">'+miss.map(function(m){return '<li>'+esc(m)+'</li>';}).join('')+'</ul></div>'+
+      (needFirm?'<button class="btn pri wide" data-act="set-firm">Firmendaten öffnen</button>':'')+'<button class="btn wide" data-act="close">OK</button>');
+    return;
+  }
+  var n=nextNr(d.typ,d.datum),c=calc(d);
+  openSheet('<h3>'+docName(d)+' fertigstellen?</h3><div class="srow"><b>'+esc(n.nr)+' · '+eur(c.gross)+'</b><small>'+esc(kName(getK(d.kundeId)))+'</small></div>'+
+    (d.typ==='AN'?'<p class="hint">Das Angebot bekommt seine Nummer. Später kannst du es mit einem Tipp in eine Rechnung umwandeln.</p>':
+    '<p class="hint">Die Rechnung bekommt die nächste Nummer und lässt sich danach <b>nicht mehr ändern</b> – so verlangt es das Finanzamt. Fehler korrigierst du mit „Stornieren“ und einer neuen Rechnung.</p>')+
+    (D.set.autoPdf?'<p class="hint">Das PDF wird automatisch unter Download › Fox Rechnung gespeichert.</p>':'')+
+    '<button class="btn pri wide" data-act="finish-go">'+ic('check')+'Jetzt fertigstellen</button><button class="btn wide" data-act="close">Noch nicht</button>');
+}
+async function finishDoc(){
+  var d=getDoc(cur);if(!d||d.status!=='entwurf')return;
+  if(checkDoc(d).length){finishSheet();return;}
+  var n=nextNr(d.typ,d.datum);
+  d.pos=d.pos.filter(function(p){return p.t||cents(p.p);});
+  d.nr=n.nr;D.seq[n.key]=Math.max(D.seq[n.key]||0,n.n);
+  d.status='offen';d.ku=!!D.set.ku;d.k=Object.assign({},getK(d.kundeId));d.f=firmSnap();d.fin=Date.now();
+  if(d.typ!=='AN'&&!d.leistung)d.leistung=d.datum;
+  store();closeSheet();view='show';render();$('#main').scrollTop=0;toast(docName(d)+' '+d.nr+' ist fertig.');
+  if(D.set.autoPdf)await savePdf(d,true);
+}
+function firmSnap(){var f=Object.assign({},D.firm);delete f.logo;return f;}
+
+/* ================= Beleg ansehen (fertig) ================= */
+function renderShow(){
+  var d=getDoc(cur);if(!d){go('docs');return;}
+  if(d.status==='entwurf'){view='edit';renderEdit();return;}
+  var k=kOf(d),c=calc(d),s=stat(d);
+  var h='<div class="view"><div class="topbar"><button class="ib" data-act="back" aria-label="Zurück">'+ic('back')+'</button><h2>'+esc(d.nr)+'</h2>'+pill(d)+'</div>';
+  h+='<div class="prev"><small class="hint">'+docName(d)+' an</small><b style="font-size:18px">'+esc(kName(k))+'</b><div class="big">'+eur(c.gross)+'</div>'+
+    (c.ku?'<small class="hint">ohne USt. (§ 19 UStG)</small>':'<small class="hint">davon USt. '+eur(c.tax)+'</small>')+
+    '<div class="pr" style="margin-top:6px"><span><small>Datum</small>'+dDE(d.datum)+'</span>'+
+    (d.typ==='RE'?'<span><small>Fällig</small><b'+(s==='ueber'?' style="color:var(--bad)"':'')+'>'+dDE(due(d))+'</b></span>':'')+
+    (d.typ==='AN'?'<span><small>Gültig bis</small>'+dDE(addDays(d.datum,d.gueltig))+'</span>':'')+
+    (d.bezahltAm?'<span><small>Bezahlt am</small>'+dDE(d.bezahltAm)+'</span>':'')+
+    (d.ref?'<span><small>Storniert</small>'+esc(d.ref)+'</span>':'')+
+    (d.stornoNr?'<span><small>Storno</small>'+esc(d.stornoNr)+'</span>':'')+'</div></div>';
+  if(s==='ueber')h+='<div class="note bad">Seit '+dDE(due(d))+' überfällig. Schick eine freundliche Zahlungserinnerung.</div>';
+  h+='<div class="acts">'+
+    '<button class="btn" data-act="pdf">'+ic('eye')+'PDF ansehen</button>'+
+    '<button class="btn" data-act="mail">'+ic('mail')+'Per E-Mail</button>'+
+    '<button class="btn" data-act="share">'+ic('share')+'Teilen</button>'+
+    '<button class="btn" data-act="savepdf">'+ic('down')+'Speichern</button>';
+  if(d.typ==='RE'){
+    if(d.status==='offen')h+='<button class="btn grn" data-act="paid">'+ic('check')+'Bezahlt</button><button class="btn" data-act="remind">'+ic('bell')+'Erinnerung</button>';
+    if(d.status==='bezahlt')h+='<button class="btn" data-act="unpaid">'+ic('undo')+'Doch offen</button>';
+    if(d.status==='offen'||d.status==='bezahlt')h+='<button class="btn" data-act="storno">'+ic('x')+'Stornieren</button>';
+  }
+  if(d.typ==='AN'){
+    h+='<button class="btn grn" data-act="toRE">'+ic('arrow')+'Zu Rechnung</button>';
+    if(d.status==='offen')h+='<button class="btn" data-act="anno">'+ic('x')+'Abgelehnt</button>';
+    else h+='<button class="btn" data-act="anopen">'+ic('undo')+'Wieder offen</button>';
+  }
+  h+='<button class="btn" data-act="dup">'+ic('copy')+'Kopieren</button></div>';
+  h+='<div class="box"><p class="lbl" style="margin:0">Positionen</p>';
+  d.pos.forEach(function(p){h+='<div class="kpi"><span><b>'+esc(p.t)+'</b><br><small class="hint">'+nf(p.m)+' '+esc(p.e||'')+' × '+eur(cents(p.p))+(c.ku?'':' · '+(+p.u||0)+' %')+'</small></span><b>'+eur(lineC(p))+'</b></div>';});
+  h+='<div class="sum" style="margin-top:6px">'+sumHtml(d)+'</div></div>';
+  if(d.typ==='AN')h+='<button class="lnk" data-act="ddel">Angebot löschen</button>';
+  else h+='<p class="hint" style="text-align:center">Fertige Rechnungen lassen sich nicht löschen oder ändern (Aufbewahrungspflicht 8 Jahre).</p>';
+  $('#main').innerHTML=h+'</div>';
+}
+function cloneDoc(src,typ){
+  var d={id:uid(),typ:typ,status:'entwurf',kundeId:src.kundeId,datum:today(),leistung:today(),leistungBis:'',ziel:+D.set.ziel,gueltig:+D.set.gueltig,betreff:src.betreff||'',
+    intro:typ===src.typ?src.intro:D.set['intro'+typ],outro:typ===src.typ?src.outro:D.set['outro'+typ],
+    pos:src.pos.map(function(p){return {t:p.t,d:p.d,m:p.m,e:p.e,p:Math.abs(+p.p||0),u:p.u};}),created:Date.now()};
+  if(src.typ==='AN'&&typ==='RE')d.fromAN=src.nr;
+  if(!getK(d.kundeId)&&src.k){var nk=Object.assign({},src.k,{id:uid()});D.kunden.push(nk);d.kundeId=nk.id;}
+  D.docs.unshift(d);store();return d;
+}
+function stornoDoc(d){
+  var n=nextNr('ST',today());
+  var s={id:uid(),typ:'ST',status:'storno',nr:n.nr,kundeId:d.kundeId,k:d.k,f:firmSnap(),ku:d.ku,datum:today(),leistung:d.leistung,leistungBis:d.leistungBis,ziel:0,
+    betreff:'Storno zu Rechnung '+d.nr,ref:d.nr,refDatum:d.datum,
+    intro:'Hiermit stornieren wir die Rechnung '+d.nr+' vom '+dDE(d.datum)+' vollständig.',outro:d.status==='bezahlt'?'Der bereits gezahlte Betrag wird Ihnen erstattet.':'Die Rechnung '+d.nr+' ist damit hinfällig.',
+    pos:d.pos.map(function(p){return {t:p.t,d:p.d,m:p.m,e:p.e,p:-(+p.p||0),u:p.u};}),created:Date.now(),fin:Date.now()};
+  D.seq[n.key]=Math.max(D.seq[n.key]||0,n.n);
+  d.status='storniert';d.stornoNr=s.nr;
+  D.docs.unshift(s);store();return s;
+}
+
+/* ================= PDF ================= */
+function giroPayload(f,amount,text){
+  var iban=String(f.iban||'').replace(/\s+/g,'').toUpperCase(),bic=String(f.bic||'').replace(/\s+/g,'').toUpperCase();
+  return ['BCD','002','1','SCT',bic,String(f.kontoinhaber||f.name||'').slice(0,70),iban,'EUR'+(amount/100).toFixed(2),'','',String(text).slice(0,140)].join('\n');
+}
+function drawQR(p,data,x,y,size){
+  qrcode.stringToBytes=qrcode.stringToBytesFuncs['UTF-8'];
+  var q=qrcode(0,'M');q.addData(data,'Byte');q.make();
+  var n=q.getModuleCount(),m=size/n;p.setFillColor(0,0,0);
+  for(var r=0;r<n;r++)for(var c=0;c<n;c++)if(q.isDark(r,c))p.rect(x+c*m,y+r*m,m+0.02,m+0.02,'F');
+}
+function makePdf(d,mode){
+  var P=new window.jspdf.jsPDF({unit:'mm',format:'a4',compress:true});
+  var F=d.status==='entwurf'?D.firm:Object.assign({},d.f||D.firm),k=kOf(d)||{},c=calc(d),ku=c.ku,L=25,RX=190,y;
+  var rem=mode==='erinnerung';
+  P.setProperties({title:(rem?'Zahlungserinnerung ':docName(d)+' ')+(d.nr||'Entwurf'),author:F.name||'',creator:'Fox Rechnung'});
+  function T(t,x,yy,o){P.text(String(t==null?'':t),x,yy,o);}
+  function font(sz,st,col){P.setFontSize(sz);P.setFont('helvetica',st||'normal');var cc=col||[23,19,15];P.setTextColor(cc[0],cc[1],cc[2]);}
+  var GR=[110,104,96];
+  /* Kopf */
+  var logoH=0;
+  if(D.firm.logo){try{var ip=P.getImageProperties(D.firm.logo),h=22,w=ip.width*h/ip.height;if(w>70){w=70;h=ip.height*w/ip.width;}P.addImage(D.firm.logo,ip.fileType||'PNG',RX-w,12,w,h);logoH=h;}catch(e){}}
+  if(!logoH){font(15,'bold');T(F.name||'',RX,22,{align:'right'});if(F.inhaber&&F.inhaber!==F.name){font(9.5,'normal',GR);T(F.inhaber,RX,27,{align:'right'});}}
+  /* Falz- und Lochmarken */
+  P.setDrawColor(190,190,190);P.setLineWidth(0.2);P.line(3,105,8,105);P.line(3,210,8,210);P.line(3,148.5,10,148.5);
+  /* Absenderzeile + Empfänger (Fensterbereich DIN 5008) */
+  font(7,'normal',GR);var abs=[F.name,F.str,[F.plz,F.ort].join(' ').trim()].filter(Boolean).join(' · ');T(abs,L,50);
+  P.setDrawColor(200,200,200);P.line(L,51.2,L+Math.min(85,P.getTextWidth(abs)),51.2);
+  font(10.5,'normal');y=57;
+  [k.firma,k.name,k.str,[k.plz,k.ort].join(' ').trim(),(k.land&&!/^(deutschland|de|germany)$/i.test(k.land))?k.land.toUpperCase():''].filter(Boolean).forEach(function(l){T(l,L,y);y+=5;});
+  /* Infoblock rechts */
+  var info=[];
+  if(rem){info.push(['Datum',dDE(today())],['Rechnungsnr.',d.nr],['Rechnungsdatum',dDE(d.datum)],['Fällig seit',dDE(due(d))]);}
+  else{
+    info.push([d.typ==='AN'?'Angebotsnr.':d.typ==='ST'?'Storno-Nr.':'Rechnungsnr.',d.nr||'Entwurf']);
+    info.push([d.typ==='AN'?'Angebotsdatum':'Datum',dDE(d.datum)]);
+    if(d.typ!=='AN')info.push([d.leistungBis?'Leistungszeitraum':'Leistungsdatum',d.leistungBis&&d.leistungBis!==d.leistung?dDE(d.leistung)+' – '+dDE(d.leistungBis):dDE(d.leistung||d.datum)]);
+    if(d.typ==='AN')info.push(['Gültig bis',dDE(addDays(d.datum,d.gueltig))]);
+    if(d.typ==='ST')info.push(['Storno zu',d.ref]);
+  }
+  if(k.nr)info.push(['Kundennr.',k.nr]);
+  if(k.ustid&&!rem)info.push(['USt-IdNr. Kunde',k.ustid]);
+  y=57;info.forEach(function(r){font(9,'normal',GR);T(r[0],128,y);font(9,'normal');T(r[1],RX,y,{align:'right'});y+=5;});
+  /* Titel */
+  y=103;font(17,'bold');
+  T(rem?'Zahlungserinnerung':(docName(d)+(d.nr?' '+d.nr:'')),L,y);
+  if(d.status==='entwurf'){P.saveGraphicsState&&P.saveGraphicsState();font(60,'bold',[236,232,226]);T('ENTWURF',105,190,{align:'center',angle:30});if(P.restoreGraphicsState)P.restoreGraphicsState();}
+  y+=8;
+  if(d.betreff&&!rem){font(10.5,'bold');T(d.betreff,L,y);y+=7;}
+  font(10.5,'normal');
+  function para(txt,col){if(!txt)return;font(10.5,'normal',col);var ls=P.splitTextToSize(String(txt),RX-L);ls.forEach(function(l){if(y>262){newPage();}T(l,L,y);y+=5;});y+=2;}
+  var pages=1;
+  function newPage(){P.addPage();pages++;y=22;}
+  if(rem){
+    var c2=calc(d);
+    para('Guten Tag,');
+    para('sicher ist es Ihrer Aufmerksamkeit entgangen: Unsere Rechnung '+d.nr+' vom '+dDE(d.datum)+' über '+eur(c2.gross)+' war am '+dDE(due(d))+' fällig und ist bei uns noch nicht eingegangen.');
+    para('Bitte überweisen Sie den offenen Betrag bis zum '+dDE(addDays(today(),7))+' auf das unten genannte Konto. Sollten Sie die Zahlung inzwischen veranlasst haben, betrachten Sie dieses Schreiben bitte als gegenstandslos.');
+    y+=2;payBlock(c2.gross,'Rechnung '+d.nr);
+    para('Mit freundlichen Grüßen');para(F.inhaber||F.name||'');
+  }else{
+    para(d.intro);
+    /* Tabelle */
+    var cM=ku?140:128,cU=146,cE=ku?166:166,cG=RX,dW=(ku?cM-22:cM-24)-(L+9);
+    function head(){P.setFillColor(239,235,230);P.rect(L-2,y-4.6,RX-L+4,7,'F');font(9,'bold',GR);T('Pos.',L,y);T('Beschreibung',L+9,y);T('Menge',cM,y,{align:'right'});if(!ku)T('USt.',cU,y,{align:'right'});T('Einzelpreis',cE,y,{align:'right'});T('Gesamt',cG,y,{align:'right'});y+=7;}
+    if(y>240)newPage();
+    head();
+    d.pos.forEach(function(p,i){
+      font(10,'bold');var tl=P.splitTextToSize(p.t||'',dW);font(9,'normal');var dl=p.d?P.splitTextToSize(p.d,dW):[];
+      var hh=tl.length*4.6+dl.length*4.1+3;
+      if(y+hh>262){newPage();head();}
+      font(10,'normal');T(String(i+1),L,y);
+      T(nf(p.m)+(p.e?' '+p.e:''),cM,y,{align:'right'});if(!ku)T((+p.u||0)+' %',cU,y,{align:'right'});
+      T(money(cents(p.p)),cE,y,{align:'right'});T(money(lineC(p)),cG,y,{align:'right'});
+      font(10,'bold');tl.forEach(function(l){T(l,L+9,y);y+=4.6;});
+      font(9,'normal',GR);dl.forEach(function(l){T(l,L+9,y);y+=4.1;});
+      y+=1.5;P.setDrawColor(225,220,214);P.line(L-2,y-2.2,RX+2,y-2.2);y+=1.5;
+    });
+    /* Summen */
+    if(y>240)newPage();
+    y+=3;var sx=128;
+    if(!ku){
+      font(10,'normal');T('Nettobetrag',sx,y);T(eur(c.net),RX,y,{align:'right'});y+=5.5;
+      c.groups.forEach(function(g){T('zzgl. USt. '+g.r+' % auf '+money(g.base),sx,y);T(eur(g.tax),RX,y,{align:'right'});y+=5.5;});
+    }
+    P.setDrawColor(23,19,15);P.setLineWidth(0.35);P.line(sx,y-3.4,RX,y-3.4);P.setLineWidth(0.2);
+    font(11.5,'bold');T(d.typ==='ST'?'Gutschrift gesamt':'Gesamtbetrag',sx,y+1.5);T(eur(c.gross),RX,y+1.5,{align:'right'});y+=11;
+    if(ku)para('Gemäß § 19 UStG wird keine Umsatzsteuer berechnet (Kleinunternehmerregelung).',GR);
+    if(d.typ==='RE'){
+      var z=+d.ziel||0;
+      para(z>0?'Bitte überweisen Sie den Betrag von '+eur(c.gross)+' bis zum '+dDE(due(d))+(d.nr?' unter Angabe der Rechnungsnummer '+d.nr:'')+' auf das unten genannte Konto.':
+        'Bitte überweisen Sie den Betrag von '+eur(c.gross)+' sofort ohne Abzug'+(d.nr?' unter Angabe der Rechnungsnummer '+d.nr:'')+'.');
+      if(d.fromAN)para('Grundlage: unser Angebot '+d.fromAN+'.',GR);
+      payBlock(c.gross,'Rechnung '+(d.nr||''));
+    }
+    if(d.typ==='AN')para('Dieses Angebot ist gültig bis zum '+dDE(addDays(d.datum,d.gueltig))+'.');
+    para(d.outro);
+  }
+  function payBlock(amount,purpose){
+    if(!D.set.giro||!F.iban||amount<=0)return;
+    if(y>232)newPage();
+    var qy=y;try{drawQR(P,giroPayload(F,amount,purpose),L,qy,26);}catch(e){return;}
+    font(9.5,'bold');T('Bequem bezahlen mit GiroCode',L+31,qy+5);
+    font(9,'normal',GR);P.splitTextToSize('QR-Code in der Banking-App scannen (Überweisung › Scannen). Empfänger, IBAN, Betrag und Verwendungszweck sind schon eingetragen.',RX-L-31).forEach(function(l,i){T(l,L+31,qy+10+i*4.3);});
+    y=qy+31;
+  }
+  /* Fuß auf jeder Seite */
+  var n=P.getNumberOfPages();
+  for(var pg=1;pg<=n;pg++){
+    P.setPage(pg);P.setDrawColor(210,204,197);P.setLineWidth(0.2);P.line(L,274,RX,274);
+    font(7.3,'normal',GR);
+    var c1=[F.name,F.inhaber&&F.inhaber!==F.name?'Inh. '+F.inhaber:'',F.str,[F.plz,F.ort].join(' ').trim()].filter(Boolean);
+    var c2=[F.tel?'Tel. '+F.tel:'',F.email,F.web,F.stnr?'Steuernr. '+F.stnr:'',F.ustid?'USt-IdNr. '+F.ustid:''].filter(Boolean);
+    var c3=[F.bank,F.iban?'IBAN '+F.iban:'',F.bic?'BIC '+F.bic:'',F.kontoinhaber&&F.kontoinhaber!==F.name?'Kontoinh. '+F.kontoinhaber:''].filter(Boolean);
+    c1.slice(0,5).forEach(function(l,i){T(l,L,278+i*3.4);});
+    c2.slice(0,5).forEach(function(l,i){T(l,85,278+i*3.4);});
+    c3.slice(0,5).forEach(function(l,i){T(l,140,278+i*3.4);});
+    if(n>1){font(8,'normal',GR);T('Seite '+pg+' von '+n,RX,270,{align:'right'});}
+  }
+  return P;
+}
+function pdfB64(P){return P.output('datauristring').split(',')[1];}
+var R=plug('Rechnung');
+function webDownload(b64,name,mime){var a=document.createElement('a');a.href='data:'+mime+';base64,'+b64;a.download=name;document.body.appendChild(a);a.click();a.remove();}
+async function savePdf(d,quiet,mode){
+  try{
+    var P=makePdf(d,mode),name=fileName(d,mode==='erinnerung'?'Erinnerung':''),b=pdfB64(P);
+    if(R){var r=await R.saveFile({data:b,name:name,mime:'application/pdf',folder:yearOf(d)});toast('Gespeichert: '+(r.path||name),4500);}
+    else webDownload(b,name,'application/pdf');
+  }catch(e){toast('PDF speichern fehlgeschlagen: '+errText(e).slice(0,150),6000);}
+}
+async function openPdf(d,mode){
+  try{
+    var P=makePdf(d,mode),name=fileName(d,mode==='erinnerung'?'Erinnerung':'');
+    if(R)await R.open({data:pdfB64(P),name:name,mime:'application/pdf'});
+    else window.open(URL.createObjectURL(P.output('blob')),'_blank');
+  }catch(e){toast(errText(e).slice(0,200),6000);}
+}
+function mailText(d,mode){
+  var F=d.f||D.firm;
+  return String(D.set.mail||DEF.mail).replace(/\{beleg\}/g,mode==='erinnerung'?'unsere Zahlungserinnerung zur Rechnung':(d.typ==='AN'?'unser Angebot':d.typ==='ST'?'die Stornorechnung':'die Rechnung'))
+    .replace(/\{nr\}/g,d.nr||'').replace(/\{name\}/g,F.inhaber||F.name||'').replace(/\{betrag\}/g,eur(calc(d).gross)).replace(/\{faellig\}/g,dDE(due(d)));
+}
+async function sharePdf(d,email,mode){
+  try{
+    var P=makePdf(d,mode),name=fileName(d,mode==='erinnerung'?'Erinnerung':''),k=kOf(d)||{},F=d.f||D.firm;
+    var subj=(mode==='erinnerung'?'Zahlungserinnerung zur Rechnung ':docName(d)+' ')+(d.nr||'')+(F.name?' – '+F.name:'');
+    if(R){
+      if(email&&!k.email)toast('Beim Kunden ist keine E-Mail gespeichert – trag sie in der Mail-App ein.',4500);
+      await R.share({data:pdfB64(P),name:name,mime:'application/pdf',subject:subj,text:mailText(d,mode),email:email?(k.email||''):'',title:email?'E-Mail-App wählen':'Senden mit'});
+    }else webDownload(pdfB64(P),name,'application/pdf');
+  }catch(e){toast('Teilen fehlgeschlagen: '+errText(e).slice(0,150),6000);}
+}
+
+/* ================= Einstellungen ================= */
+var appVer=null,upd=null,UPL=false;
+function openSheet(html){var s=$('#sheet');s.innerHTML='<div class="grip"></div>'+html;s.classList.add('open');$('#scrim').classList.add('open');s.scrollTop=0;}
+function closeSheet(){$('#sheet').classList.remove('open');$('#scrim').classList.remove('open');}
+$('#scrim').addEventListener('click',closeSheet);
+async function loadVer(){var P=plug('Updater');if(!P||appVer)return;try{var i=await P.info();appVer={code:Number(i.versionCode),name:String(i.versionName||'')};}catch(e){}}
+function sRow(act,title,sub){return '<button class="srow" style="border:0;text-align:left" data-act="'+act+'"><b>'+title+'</b><small>'+sub+'</small></button>';}
+async function settingsSheet(){
+  await loadVer();var f=D.firm;
+  openSheet('<h3>Einstellungen</h3>'+
+    sRow('set-firm','Firmendaten',esc([f.name,f.ort].filter(Boolean).join(', ')||'Noch nicht eingetragen'))+
+    sRow('set-bank','Bankverbindung',esc(f.iban?'IBAN '+f.iban:'Noch nicht eingetragen'))+
+    sRow('set-tax','Steuer',D.set.ku?'Kleinunternehmer (§ 19 UStG) – ohne Umsatzsteuer':'Mit Umsatzsteuer ('+D.set.ust+' %)')+
+    sRow('set-nr','Rechnungsnummern','Nächste: '+esc(peekNr('RE'))+' · Angebot: '+esc(peekNr('AN')))+
+    sRow('set-text','Texte und Zahlungsziel','Text oben/unten, E-Mail-Text, '+D.set.ziel+' Tage Zahlungsziel')+
+    sRow('set-logo','Logo',D.firm.logo?'Logo ist hinterlegt':'Kein Logo – dann steht dein Firmenname oben')+
+    '<div class="srow line"><div><b>GiroCode auf Rechnungen</b><br><small>QR-Code zum Bezahlen per Banking-App</small></div><input type="checkbox" class="sw" id="sw-giro"'+(D.set.giro?' checked':'')+' aria-label="GiroCode"></div>'+
+    '<div class="srow line"><div><b>PDF automatisch speichern</b><br><small>Beim Fertigstellen nach Download › Fox Rechnung</small></div><input type="checkbox" class="sw" id="sw-autoPdf"'+(D.set.autoPdf?' checked':'')+' aria-label="PDF automatisch speichern"></div>'+
+    sRow('set-data','Daten: Sicherung und Export','Für den Steuerberater, Handywechsel oder zur Sicherheit')+
+    (isNative()?sRow('upd','App-Update',(appVer?'Version '+appVer.code+' · ':'')+'Tippen zum Prüfen'+(upd?' · Neu: '+upd.ver:''))+
+    '<div class="srow line"><div><b>Updates automatisch suchen</b><br><small>Die Installation bestätigst du selbst</small></div><input type="checkbox" class="sw" id="sw-autoUpd"'+(D.set.autoUpd?' checked':'')+' aria-label="Updates automatisch suchen"></div>':'')+
+    '<div class="srow"><b>Gut zu wissen</b><small>Alle Daten bleiben nur auf deinem Handy. Mach ab und zu eine Sicherung – wird die App gelöscht, sind sonst auch die Daten weg. Rechnungen musst du 8 Jahre aufbewahren; die PDFs liegen dafür unter Download › Fox Rechnung.</small></div>'+
+    '<p class="hint" style="text-align:center">Fox Rechnung · Design by <b style="color:var(--accent)">Mr.Fox</b></p>');
+  ['giro','autoPdf','autoUpd'].forEach(function(k){var el=$('#sw-'+k);if(el)el.addEventListener('change',function(e){D.set[k]=e.target.checked;store();});});
+}
+var FF=[['name','Firmenname','text','z. B. Fox Service oder dein Name'],['inhaber','Inhaber','text','Vor- und Nachname'],['str','Straße und Hausnummer','text',''],['plz','PLZ','text',''],['ort','Ort','text',''],
+  ['tel','Telefon','tel',''],['email','E-Mail','email',''],['web','Webseite','text','optional'],['stnr','Steuernummer','text','z. B. 61/123/45678'],['ustid','USt-IdNr.','text','falls vorhanden, z. B. DE123456789']];
+var BF=[['kontoinhaber','Kontoinhaber','text','wenn anders als Firmenname'],['iban','IBAN','text','DE..'],['bic','BIC','text','optional'],['bank','Bank','text','z. B. Kreissparkasse Esslingen-Nürtingen']];
+function formSheet(title,fields,obj,act,extra){
+  var h='<h3>'+title+'</h3><div class="srow">';
+  fields.forEach(function(f,i){
+    if(f[0]==='plz'){h+='<div class="g2" style="grid-template-columns:1fr 2fr">'+field(f,obj.plz,'data-s')+field(fields[i+1],obj.ort,'data-s')+'</div>';return;}
+    if(f[0]==='ort')return;h+=field(f,obj[f[0]],'data-s');
+  });
+  openSheet(h+'</div>'+(extra||'')+'<button class="btn pri wide" data-act="'+act+'">'+ic('check')+'Speichern</button>');
+}
+function readS(obj){$$('[data-s]',$('#sheet')).forEach(function(el){obj[el.dataset.s]=el.type==='checkbox'?el.checked:el.value.trim();});}
+function taxSheet(){
+  openSheet('<h3>Steuer</h3><div class="srow line"><div><b>Kleinunternehmer (§ 19 UStG)</b><br><small>Keine Umsatzsteuer auf der Rechnung, mit Hinweis auf § 19 UStG</small></div><input type="checkbox" class="sw" id="kuSw"'+(D.set.ku?' checked':'')+'></div>'+
+    '<div class="srow" id="ustRow"'+(D.set.ku?' hidden':'')+'><b>Standard-Steuersatz</b>'+ustSelect(D.set.ust,'id="ustDef"')+'<small>Kann pro Position geändert werden (19 %, 7 % oder 0 %).</small></div>'+
+    '<div class="srow"><small>Seit 2025 gilt: Kleinunternehmer bleibst du, wenn der Umsatz im Vorjahr höchstens 25.000 € war und im laufenden Jahr 100.000 € nicht überschreitet. Die Änderung gilt nur für neue Entwürfe; fertige Rechnungen bleiben, wie sie sind. Im Zweifel frag deinen Steuerberater.</small></div>'+
+    '<button class="btn pri wide" data-act="tax-save">'+ic('check')+'Speichern</button>');
+  $('#kuSw').addEventListener('change',function(e){$('#ustRow').hidden=e.target.checked;});
+}
+function nrSheet(){
+  var y=today().slice(0,4),r=nextNr('RE',today()),a=nextNr('AN',today());
+  openSheet('<h3>Nummern</h3><div class="srow"><b>Rechnungen</b><div class="g2"><label class="fl"><span>Vorsilbe</span><input type="text" id="preRE" value="'+esc(D.set.preRE)+'"></label>'+
+    '<label class="fl"><span>Nächste Nr. '+y+'</span><input type="number" inputmode="numeric" min="1" id="nRE" value="'+r.n+'"></label></div><small>Ergibt z. B. <b id="exRE">'+esc(r.nr)+'</b>. Hast du dieses Jahr schon Rechnungen woanders geschrieben, trag hier die nächste freie Nummer ein, damit es lückenlos weitergeht.</small></div>'+
+    '<div class="srow"><b>Angebote</b><div class="g2"><label class="fl"><span>Vorsilbe</span><input type="text" id="preAN" value="'+esc(D.set.preAN)+'"></label>'+
+    '<label class="fl"><span>Nächste Nr. '+y+'</span><input type="number" inputmode="numeric" min="1" id="nAN" value="'+a.n+'"></label></div></div>'+
+    '<button class="btn pri wide" data-act="nr-save">'+ic('check')+'Speichern</button>');
+}
+function textSheet(){
+  var s=D.set;
+  openSheet('<h3>Texte</h3><div class="srow"><div class="g2"><label class="fl"><span>Zahlungsziel (Tage)</span><input type="number" inputmode="numeric" min="0" data-s="ziel" value="'+s.ziel+'"></label>'+
+    '<label class="fl"><span>Angebot gültig (Tage)</span><input type="number" inputmode="numeric" min="0" data-s="gueltig" value="'+s.gueltig+'"></label></div></div>'+
+    '<div class="srow"><b>Rechnung</b><label class="fl"><span>Text oben</span><textarea data-s="introRE">'+esc(s.introRE)+'</textarea></label><label class="fl"><span>Text unten</span><textarea data-s="outroRE">'+esc(s.outroRE)+'</textarea></label></div>'+
+    '<div class="srow"><b>Angebot</b><label class="fl"><span>Text oben</span><textarea data-s="introAN">'+esc(s.introAN)+'</textarea></label><label class="fl"><span>Text unten</span><textarea data-s="outroAN">'+esc(s.outroAN)+'</textarea></label></div>'+
+    '<div class="srow"><b>E-Mail-Text</b><textarea data-s="mail" style="min-height:120px">'+esc(s.mail)+'</textarea><small>Platzhalter: {beleg} {nr} {betrag} {faellig} {name}</small></div>'+
+    '<button class="btn pri wide" data-act="text-save">'+ic('check')+'Speichern</button>');
+}
+function logoSheet(){
+  openSheet('<h3>Logo</h3>'+(D.firm.logo?'<div class="srow" style="align-items:center"><img class="logoimg" src="'+D.firm.logo+'" alt="Logo"></div>':'<p class="hint">Ohne Logo steht dein Firmenname groß oben rechts.</p>')+
+    '<button class="btn pri wide" data-act="logo-pick">'+ic('plus')+(D.firm.logo?'Anderes Bild wählen':'Bild wählen')+'</button>'+
+    (D.firm.logo?'<button class="lnk" data-act="logo-del">Logo entfernen</button>':''));
+}
+var fileMode='';
+function pickFile(mode,accept){fileMode=mode;var i=$('#fileIn');i.value='';i.accept=accept;i.click();}
+$('#fileIn').addEventListener('change',function(e){
+  var file=e.target.files&&e.target.files[0];if(!file)return;
+  var rd=new FileReader();
+  if(fileMode==='logo'){
+    rd.onload=function(){var img=new Image();img.onload=function(){
+      var mw=600,mh=240,s=Math.min(1,mw/img.width,mh/img.height),cv=document.createElement('canvas');
+      cv.width=Math.round(img.width*s);cv.height=Math.round(img.height*s);cv.getContext('2d').drawImage(img,0,0,cv.width,cv.height);
+      D.firm.logo=cv.toDataURL('image/png');if(D.firm.logo.length>400000)D.firm.logo=(function(){var c2=document.createElement('canvas');c2.width=cv.width;c2.height=cv.height;var x=c2.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c2.width,c2.height);x.drawImage(cv,0,0);return c2.toDataURL('image/jpeg',0.85);})();
+      store();logoSheet();toast('Logo gespeichert.');};img.onerror=function(){toast('Bild konnte nicht gelesen werden.');};img.src=rd.result;};
+    rd.readAsDataURL(file);
+  }else if(fileMode==='backup'){
+    rd.onload=function(){
+      try{var j=JSON.parse(rd.result);if(!j||!Array.isArray(j.docs)||!j.set)throw new Error('Das ist keine Fox-Rechnung-Sicherung.');
+        window._imp=j;
+        openSheet('<h3>Sicherung laden?</h3><div class="srow"><b>'+j.docs.length+' Belege · '+(j.kunden||[]).length+' Kunden · '+(j.artikel||[]).length+' Artikel</b><small>Alles, was jetzt in der App ist, wird dadurch ersetzt.</small></div><button class="btn pri wide" data-act="imp-go">Ja, ersetzen</button><button class="btn wide" data-act="close">Abbrechen</button>');
+      }catch(x){toast(errText(x),5000);}
+    };rd.readAsText(file);
+  }
+});
+function dataSheet(){
+  var years={};D.docs.forEach(function(d){if(d.status!=='entwurf')years[yearOf(d)]=1;});years[today().slice(0,4)]=1;
+  var ys=Object.keys(years).sort().reverse();
+  openSheet('<h3>Sicherung und Export</h3>'+
+    '<div class="srow"><b>Für den Steuerberater</b><small>Liste aller Rechnungen eines Jahres (CSV für Excel) und alle PDFs gesammelt unter Download › Fox Rechnung › Jahr.</small>'+
+    '<label class="fl"><span>Jahr</span><select id="expY">'+ys.map(function(y){return '<option>'+y+'</option>';}).join('')+'</select></label>'+
+    '<div class="g2"><button class="btn sm" data-act="exp-csv">'+ic('down')+'Liste (CSV)</button><button class="btn sm" data-act="exp-pdfs">'+ic('down')+'Alle PDFs</button></div>'+
+    '<button class="btn sm" data-act="exp-share">'+ic('share')+'Liste direkt senden</button></div>'+
+    '<div class="srow"><b>Sicherung</b><small>Eine Datei mit allen Kunden, Artikeln, Belegen und Einstellungen. Bewahre sie z. B. in Google Drive auf.</small>'+
+    '<div class="g2"><button class="btn sm" data-act="bak-save">'+ic('down')+'Speichern</button><button class="btn sm" data-act="bak-share">'+ic('share')+'Senden</button></div>'+
+    '<button class="btn sm" data-act="bak-load">'+ic('undo')+'Sicherung laden</button></div>');
+}
+function csvFor(y){
+  var rows=[['Belegnummer','Belegart','Datum','Leistungsdatum','Kunde','Kundennr.','Netto','USt.','Brutto','Status','Fällig am','Bezahlt am','Bezug']];
+  D.docs.filter(function(d){return isUms(d)&&yearOf(d)===y;}).sort(function(a,b){return (a.nr||'').localeCompare(b.nr||'');}).forEach(function(d){
+    var c=calc(d),k=kOf(d)||{};
+    rows.push([d.nr,docName(d),dDE(d.datum),dDE(d.leistung)+(d.leistungBis?' – '+dDE(d.leistungBis):''),kName(k),k.nr||'',money(c.net),money(c.tax),money(c.gross),(STL[stat(d)]||[d.status])[0],d.typ==='RE'?dDE(due(d)):'',dDE(d.bezahltAm||''),d.ref||d.stornoNr||'']);
+  });
+  return '﻿'+rows.map(function(r){return r.map(function(v){v=String(v==null?'':v);return /[;"\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v;}).join(';');}).join('\r\n');
+}
+function b64utf8(s){return btoa(unescape(encodeURIComponent(s)));}
+async function exportFile(text,name,mime,share,folder){
+  var b=b64utf8(text);
+  try{
+    if(!R){webDownload(b,name,mime);return;}
+    if(share)await R.share({data:b,name:name,mime:mime,subject:name,text:'',email:'',title:'Senden mit'});
+    else{var r=await R.saveFile({data:b,name:name,mime:mime,folder:folder||''});toast('Gespeichert: '+(r.path||name),5000);}
+  }catch(e){toast('Fehlgeschlagen: '+errText(e).slice(0,150),6000);}
+}
+async function exportPdfs(y){
+  var list=D.docs.filter(function(d){return d.status!=='entwurf'&&yearOf(d)===y&&d.typ!=='AN';});
+  if(!list.length){toast('Keine Rechnungen in '+y+'.');return;}
+  closeSheet();var ok=0;
+  for(var i=0;i<list.length;i++){
+    toast('Speichere PDF '+(i+1)+' von '+list.length+' …',2000);
+    try{var P=makePdf(list[i]),b=pdfB64(P),nm=fileName(list[i]);if(R){await R.saveFile({data:b,name:nm,mime:'application/pdf',folder:y});}else webDownload(b,nm,'application/pdf');ok++;}catch(e){}
+  }
+  toast(ok+' PDFs gespeichert unter Download › Fox Rechnung › '+y,6000);
+}
+
+/* ================= App-Update über GitHub ================= */
+async function checkUpdate(manual){
+  var P=plug('Updater');if(!P)return;await loadVer();
+  if(REPO.indexOf('__')===0){if(manual)toast('Diese Version kennt ihr GitHub-Repository nicht.');return;}
+  if(manual)toast('Suche nach Updates …');
+  try{
+    var r=await fetchT('https://api.github.com/repos/'+REPO+'/releases/latest',{headers:{'Accept':'application/vnd.github+json'}},12000);
+    if(!r.ok)throw new Error('GitHub '+r.status);
+    var j=await r.json(),m=String(j.tag_name||'').match(/(\d+)\s*$/),ver=m?parseInt(m[1],10):0;
+    var asset=(j.assets||[]).filter(function(a){return /\.apk$/i.test(a.name);})[0];
+    if(!asset)throw new Error('keine APK im Release');
+    if(appVer&&ver>appVer.code){
+      upd={ver:ver,url:asset.browser_download_url,size:asset.size,done:false,notes:String(j.body||'').split(/\r?\n/).map(function(l){return l.replace(/^[\s*•-]+/,'').trim();}).filter(function(l){return l&&!/^(co-authored-by|claude-session)/i.test(l)&&!/^https?:/.test(l);})};
+      updateSheet();
+    }else if(manual)toast('Du hast die neueste Version ('+(appVer?appVer.code:'?')+').');
+  }catch(e){if(manual)toast('Update-Prüfung fehlgeschlagen: '+errText(e).slice(0,100));}
+}
+function updateSheet(){
+  var s=upd.size?' · '+mb(upd.size):'';
+  openSheet('<h3>Neues Update bereit</h3><div class="srow"><b>Version '+upd.ver+'</b><small>Installiert: '+(appVer?appVer.code:'?')+s+'</small></div>'+
+    '<div class="srow"><b>Was ist neu</b>'+(upd.notes.length?'<ul style="margin:0;padding-left:20px">'+upd.notes.slice(0,12).map(function(l){return '<li>'+esc(l)+'</li>';}).join('')+'</ul>':'<small>Kleine Verbesserungen und Fehlerbehebungen</small>')+'</div>'+
+    '<button class="btn pri wide" data-act="updgo">Jetzt aktualisieren</button><button class="btn wide" data-act="close">Später</button>');
+}
+async function doUpdate(){
+  var P=plug('Updater');if(!P||!upd)return;
+  if(!UPL){UPL=true;
+    try{P.addListener('progress',function(e){var a=$('#updP'),b=$('#updB'),p=(e&&e.percent)||0;if(a)a.textContent='Lade … '+p+' %';if(b)b.style.width=p+'%';});}catch(x){}
+    try{P.addListener('installResult',function(e){var st=e&&e.status,m=String((e&&e.message)||'');if(st===0)return;if(st===3){toast('Installation abgebrochen.');return;}
+      var t=(st===7||st===5||/INCOMPATIBLE|signature|CONFLICT/i.test(m))?'Die Signatur passt nicht zur installierten App. Mach zuerst eine Sicherung, deinstalliere Fox Rechnung und installiere die neueste Version von GitHub von Hand.':st===6?'Auf dem Handy ist zu wenig Speicher frei.':'Android hat die Installation abgelehnt.';
+      openSheet('<h3>Installation fehlgeschlagen</h3><div class="srow"><small style="color:var(--fg)">'+esc(t)+'</small><small>Technisch: '+esc(m.slice(0,160)||('Code '+st))+'</small></div><button class="btn wide" data-act="close">OK</button>');});}catch(x){}
+  }
+  try{
+    if(!upd.done){openSheet('<h3>Update wird geladen</h3><div class="srow"><b id="updP">Lade … 0 %</b><div class="prog"><i id="updB" style="width:0"></i></div></div>');await P.download({url:upd.url});upd.done=true;}
+    closeSheet();await P.install();
+  }catch(e){var m=errText(e);closeSheet();
+    if(/permission/i.test(m))toast('Erlaube Fox Rechnung in den Einstellungen „Apps installieren“ und tippe danach nochmal auf App-Update.',6000);
+    else toast('Update fehlgeschlagen: '+m.slice(0,200),6000);}
+}
+
+/* ================= Klicks ================= */
+$('#bnav').addEventListener('click',function(e){var b=e.target.closest('button[data-tab]');if(b){closeSheet();go(b.dataset.tab);}});
+document.addEventListener('click',async function(e){
+  var b=e.target.closest('[data-act]');if(!b)return;
+  var a=b.dataset.act,d=cur?getDoc(cur):null,i=b.dataset.i!=null?+b.dataset.i:-1;
+  switch(a){
+    case 'close':closeSheet();break;
+    case 'settings':settingsSheet();break;
+    case 'back':goBack();break;
+    case 'new':newDoc(b.dataset.t,b.dataset.k||'');break;
+    case 'open':{var od=getDoc(b.dataset.id);if(od)go(od.status==='entwurf'?'edit':'show',od.id);break;}
+    case 'filter':docFilter=b.dataset.f;if(view!=='docs')go('docs');else renderDocs();break;
+    /* Kunden */
+    case 'kunde':kundeSheet(b.dataset.id);break;
+    case 'kunde-new':kundeSheet('');break;
+    case 'kunde-new-for':kundeSheet('',cur);break;
+    case 'kunde-save':kundeSave(b.dataset.id);break;
+    case 'kunde-del':{var kk=getK(b.dataset.id);if(kk){D.kunden.splice(D.kunden.indexOf(kk),1);store();closeSheet();render();toast('Kunde gelöscht.');}break;}
+    /* Artikel */
+    case 'art':artSheet(b.dataset.id);break;
+    case 'art-new':artSheet('');break;
+    case 'art-save':artSave(b.dataset.id);break;
+    case 'art-del':{var aa=getA(b.dataset.id);if(aa){D.artikel.splice(D.artikel.indexOf(aa),1);store();closeSheet();render();}break;}
+    /* Editor */
+    case 'etyp':if(d&&d.status==='entwurf'&&d.typ!==b.dataset.t){var ot=d.typ;d.typ=b.dataset.t;if(!d.intro||d.intro===D.set['intro'+ot])d.intro=D.set['intro'+d.typ];if(!d.outro||d.outro===D.set['outro'+ot])d.outro=D.set['outro'+d.typ];store();renderEdit();}break;
+    case 'pickk':pickKunde();break;
+    case 'setk':if(d){d.kundeId=b.dataset.id;store();closeSheet();renderEdit();}break;
+    case 'pickart':pickArtikel();break;
+    case 'seta':{var ar=getA(b.dataset.id);if(d&&ar){var last=d.pos[d.pos.length-1];var np={t:ar.name,d:ar.beschr||'',m:1,e:ar.einheit||'',p:+ar.preis||0,u:ar.ust==null?+D.set.ust:+ar.ust};
+      if(last&&!last.t&&!cents(last.p))d.pos[d.pos.length-1]=np;else d.pos.push(np);store();closeSheet();renderEdit();toast('Eingefügt: '+ar.name);}break;}
+    case 'padd':if(d){d.pos.push({t:'',d:'',m:1,e:'Stück',p:0,u:+D.set.ust});store();renderEdit();var ins=$$('#posList .pos');var lp=ins[ins.length-1];if(lp){lp.scrollIntoView({block:'center'});var ti=$('input',lp);if(ti)ti.focus();}}break;
+    case 'pdel':if(d&&d.pos.length>1){d.pos.splice(i,1);store();renderEdit();}break;
+    case 'pup':if(d&&i>0){var t0=d.pos[i];d.pos[i]=d.pos[i-1];d.pos[i-1]=t0;store();renderEdit();}break;
+    case 'preview':if(d)openPdf(d);break;
+    case 'finish':store();finishSheet();break;
+    case 'finish-go':finishDoc();break;
+    case 'ddel':if(d&&(d.status==='entwurf'||d.typ==='AN')){openSheet('<h3>'+(d.status==='entwurf'?'Entwurf':'Angebot')+' löschen?</h3><button class="btn pri wide" data-act="ddel-go" style="background:var(--bad);color:#fff">Löschen</button><button class="btn wide" data-act="close">Abbrechen</button>');}break;
+    case 'ddel-go':if(d){D.docs.splice(D.docs.indexOf(d),1);store();closeSheet();cur=null;back=[];go('docs');toast('Gelöscht.');}break;
+    /* Fertiger Beleg */
+    case 'pdf':if(d)openPdf(d);break;
+    case 'share':if(d)sharePdf(d,false);break;
+    case 'mail':if(d)sharePdf(d,true);break;
+    case 'savepdf':if(d)savePdf(d);break;
+    case 'paid':if(d)openSheet('<h3>Als bezahlt markieren</h3><div class="srow"><b>'+esc(d.nr)+' · '+eur(calc(d).gross)+'</b><label class="fl"><span>Zahlung eingegangen am</span><input type="date" id="paidAt" value="'+today()+'"></label></div><button class="btn grn wide" data-act="paid-go">'+ic('check')+'Bezahlt</button><button class="btn wide" data-act="close">Abbrechen</button>');break;
+    case 'paid-go':if(d){d.status='bezahlt';d.bezahltAm=$('#paidAt').value||today();store();closeSheet();renderShow();toast('Super, '+d.nr+' ist bezahlt.');}break;
+    case 'unpaid':if(d){d.status='offen';delete d.bezahltAm;store();renderShow();}break;
+    case 'remind':if(d)openSheet('<h3>Zahlungserinnerung</h3><p class="hint">Freundliches Schreiben mit Betrag, neuer Frist (7 Tage) und GiroCode.</p><div class="acts"><button class="btn" data-act="rem-pdf">'+ic('eye')+'Ansehen</button><button class="btn" data-act="rem-mail">'+ic('mail')+'Per E-Mail</button><button class="btn" data-act="rem-share">'+ic('share')+'Teilen</button><button class="btn" data-act="rem-save">'+ic('down')+'Speichern</button></div>');break;
+    case 'rem-pdf':if(d)openPdf(d,'erinnerung');break;
+    case 'rem-mail':if(d){d.erinnert=today();store();sharePdf(d,true,'erinnerung');}break;
+    case 'rem-share':if(d){d.erinnert=today();store();sharePdf(d,false,'erinnerung');}break;
+    case 'rem-save':if(d)savePdf(d,false,'erinnerung');break;
+    case 'storno':if(d)openSheet('<h3>Rechnung stornieren?</h3><div class="srow"><b>'+esc(d.nr)+' · '+eur(calc(d).gross)+'</b><small>Es wird eine Stornorechnung mit eigener Nummer erstellt, die den Betrag aufhebt. Die Original-Rechnung bleibt als „Storniert“ erhalten. Danach kannst du eine korrigierte Rechnung schreiben.</small></div><button class="btn pri wide" data-act="storno-go">Stornorechnung erstellen</button><button class="btn wide" data-act="close">Abbrechen</button>');break;
+    case 'storno-go':if(d){var s=stornoDoc(d);closeSheet();cur=s.id;renderShow();$('#main').scrollTop=0;toast('Stornorechnung '+s.nr+' erstellt.');
+      if(D.set.autoPdf)savePdf(s,true);
+      setTimeout(function(){openSheet('<h3>Korrigierte Rechnung schreiben?</h3><p class="hint">Ich lege einen neuen Entwurf mit den Positionen der alten Rechnung an. Den kannst du dann korrigieren.</p><button class="btn pri wide" data-act="dup-of" data-id="'+d.id+'">Ja, neuen Entwurf</button><button class="btn wide" data-act="close">Nein danke</button>');},600);}break;
+    case 'dup-of':{var src=getDoc(b.dataset.id);if(src){var nd=cloneDoc(src,'RE');closeSheet();go('edit',nd.id);}break;}
+    case 'dup':if(d){var nd2=cloneDoc(d,d.typ==='ST'?'RE':d.typ);go('edit',nd2.id);toast('Kopie als Entwurf angelegt.');}break;
+    case 'toRE':if(d){var nd3=cloneDoc(d,'RE');d.status='angenommen';store();go('edit',nd3.id);toast('Rechnung aus Angebot '+d.nr+' angelegt.');}break;
+    case 'anno':if(d){d.status='abgelehnt';store();renderShow();}break;
+    case 'anopen':if(d){d.status='offen';store();renderShow();}break;
+    /* Einstellungen */
+    case 'set-firm':formSheet('Firmendaten',FF,D.firm,'firm-save','<p class="hint">Steuernummer oder USt-IdNr. muss auf jeder Rechnung stehen.</p>');break;
+    case 'firm-save':readS(D.firm);store();closeSheet();render();toast('Firmendaten gespeichert.');break;
+    case 'set-bank':formSheet('Bankverbindung',BF,D.firm,'bank-save');break;
+    case 'bank-save':readS(D.firm);D.firm.iban=String(D.firm.iban||'').toUpperCase().replace(/\s+/g,'').replace(/(.{4})/g,'$1 ').trim();store();closeSheet();toast('Bankverbindung gespeichert.');break;
+    case 'set-tax':taxSheet();break;
+    case 'tax-save':D.set.ku=$('#kuSw').checked;if($('#ustDef'))D.set.ust=+$('#ustDef').value;store();closeSheet();render();toast('Gespeichert.');break;
+    case 'set-nr':nrSheet();break;
+    case 'nr-save':{var y=today().slice(0,4);D.set.preRE=$('#preRE').value.trim();D.set.preAN=$('#preAN').value.trim();
+      D.seq['RE-'+y]=Math.max(0,(parseInt($('#nRE').value,10)||1)-1);D.seq['AN-'+y]=Math.max(0,(parseInt($('#nAN').value,10)||1)-1);store();closeSheet();toast('Nächste Rechnung: '+peekNr('RE'));break;}
+    case 'set-text':textSheet();break;
+    case 'text-save':readS(D.set);D.set.ziel=Math.max(0,parseInt(D.set.ziel,10)||0);D.set.gueltig=Math.max(0,parseInt(D.set.gueltig,10)||0);store();closeSheet();toast('Texte gespeichert.');break;
+    case 'set-logo':logoSheet();break;
+    case 'logo-pick':pickFile('logo','image/*');break;
+    case 'logo-del':delete D.firm.logo;store();logoSheet();break;
+    case 'set-data':dataSheet();break;
+    case 'exp-csv':exportFile(csvFor($('#expY').value),'Rechnungen '+$('#expY').value+'.csv','text/csv',false,$('#expY').value);break;
+    case 'exp-share':exportFile(csvFor($('#expY').value),'Rechnungen '+$('#expY').value+'.csv','text/csv',true);break;
+    case 'exp-pdfs':exportPdfs($('#expY').value);break;
+    case 'bak-save':exportFile(JSON.stringify(D),'Fox-Rechnung-Sicherung '+today()+'.json','application/json',false);break;
+    case 'bak-share':exportFile(JSON.stringify(D),'Fox-Rechnung-Sicherung '+today()+'.json','application/json',true);break;
+    case 'bak-load':pickFile('backup','application/json,.json,*/*');break;
+    case 'imp-go':if(window._imp){D=window._imp;D.firm=D.firm||{};D.kunden=D.kunden||[];D.artikel=D.artikel||[];D.seq=D.seq||{};D.set=Object.assign({},DEF,D.set||{});window._imp=null;store();closeSheet();go('home');toast('Sicherung geladen.');}break;
+    case 'upd':closeSheet();checkUpdate(true);break;
+    case 'updgo':doUpdate();break;
+  }
+});
+document.addEventListener('keydown',function(e){if(e.key==='Enter'&&e.target.tagName==='INPUT'&&e.target.type==='search')e.target.blur();});
+
+/* ================= Start ================= */
+if(view==='edit'||view==='show')view='home';
+render();
+setTimeout(function(){$('#splash').classList.add('hide');},900);
+if(isNative()&&D.set.autoUpd){
+  var lastU=0;try{lastU=Number(localStorage.getItem('fr-upd-t')||0);}catch(e){}
+  if(Date.now()-lastU>6*3600e3){try{localStorage.setItem('fr-upd-t',String(Date.now()));}catch(e){}setTimeout(function(){checkUpdate(false);},3000);}
+}

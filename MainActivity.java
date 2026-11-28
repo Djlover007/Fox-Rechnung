@@ -1,0 +1,34 @@
+package de.foxrechnung.app;
+
+import android.os.Bundle;
+
+import androidx.activity.OnBackPressedCallback;
+
+import com.getcapacitor.BridgeActivity;
+
+public class MainActivity extends BridgeActivity {
+    @Override
+    public void onCreate(Bundle savedInstanceState) {
+        registerPlugin(RechnungPlugin.class);
+        registerPlugin(UpdatePlugin.class);
+        super.onCreate(savedInstanceState);
+        // Zurueck-Taste: zuerst fragt die App-Oberflaeche (Blatt schliessen, Editor verlassen),
+        // erst wenn dort nichts mehr offen ist, wird die App verlassen.
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                if (getBridge() == null || getBridge().getWebView() == null) {
+                    finish();
+                    return;
+                }
+                getBridge().getWebView().evaluateJavascript(
+                        "(window.foxBack&&window.foxBack())?'1':'0'",
+                        v -> {
+                            if (!"\"1\"".equals(v)) {
+                                moveTaskToBack(true);
+                            }
+                        });
+            }
+        });
+    }
+}

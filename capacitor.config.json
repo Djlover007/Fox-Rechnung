@@ -1,0 +1,6 @@
+{
+  "appId": "de.foxrechnung.app",
+  "appName": "Fox Rechnung",
+  "webDir": "www",
+  "android": { "backgroundColor": "#f7f5f2" }
+}
