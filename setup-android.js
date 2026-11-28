@@ -47,6 +47,28 @@ if (!xml.includes('<queries>')) {
     '        <intent><action android:name="android.intent.action.VIEW" /><data android:scheme="https" /></intent>\n' +
     '    </queries>\n</manifest>');
 }
+// Fox Rechnung nur einmal offen; geteilte PDFs (z. B. aus Gmail) kommen in dieselbe App
+xml = xml.replace(/(<activity[^>]*?android:name="\.MainActivity"[^>]*?)android:launchMode="[^"]*"/, '$1android:launchMode="singleTask"');
+if (!/android:launchMode="singleTask"/.test(xml)) xml = xml.replace(/(<activity[^>]*?android:name="\.MainActivity")/, '$1\n            android:launchMode="singleTask"');
+if (!xml.includes('android.intent.action.SEND')) {
+  const xml2 = xml.replace(/(<activity[^>]*?android:name="\.MainActivity"[\s\S]*?)(<\/activity>)/,
+    '$1    <intent-filter>\n' +
+    '                <action android:name="android.intent.action.SEND" />\n' +
+    '                <action android:name="android.intent.action.SEND_MULTIPLE" />\n' +
+    '                <category android:name="android.intent.category.DEFAULT" />\n' +
+    '                <data android:mimeType="application/pdf" />\n' +
+    '                <data android:mimeType="image/*" />\n' +
+    '            </intent-filter>\n' +
+    '            <intent-filter>\n' +
+    '                <action android:name="android.intent.action.VIEW" />\n' +
+    '                <category android:name="android.intent.category.DEFAULT" />\n' +
+    '                <data android:scheme="content" />\n' +
+    '                <data android:mimeType="application/pdf" />\n' +
+    '            </intent-filter>\n        $2');
+  if (xml2 === xml) fail('MainActivity im Manifest nicht gefunden');
+  xml = xml2;
+  console.log('Teilen-Ziel eingetragen');
+}
 if (!xml.includes('foxupdate')) {
   xml = xml.replace('</application>',
     '    <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.foxupdate" android:exported="false" android:grantUriPermissions="true">\n' +

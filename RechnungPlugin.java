@@ -1,6 +1,9 @@
 package de.foxrechnung.app;
 
+import android.app.Activity;
 import android.content.ActivityNotFoundException;
+import android.database.Cursor;
+import android.provider.OpenableColumns;
 import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Context;
@@ -46,6 +49,109 @@ import java.io.OutputStream;
 public class RechnungPlugin extends Plugin {
 
     private static final String FOLDER = "Fox Rechnung";
+    private JSArray pending = null;
+
+    // ---------- Teilen an Fox Rechnung (z. B. PDF-Anhang aus Gmail) ----------
+    @Override
+    public void load() {
+        Activity a = getActivity();
+        if (a != null) {
+            JSArray f = filesOf(a.getIntent());
+            if (f.length() > 0) {
+                pending = f;
+            }
+        }
+    }
+
+    @Override
+    protected void handleOnNewIntent(Intent intent) {
+        super.handleOnNewIntent(intent);
+        JSArray f = filesOf(intent);
+        if (f.length() > 0) {
+            pending = f;
+            JSObject o = new JSObject();
+            o.put("n", f.length());
+            notifyListeners("shared", o, true);
+        }
+    }
+
+    @PluginMethod
+    public void getShared(PluginCall call) {
+        JSObject o = new JSObject();
+        o.put("files", pending == null ? new JSArray() : pending);
+        pending = null;
+        call.resolve(o);
+    }
+
+    private JSArray filesOf(Intent i) {
+        JSArray out = new JSArray();
+        if (i == null) {
+            return out;
+        }
+        String act = i.getAction();
+        ArrayList<Uri> uris = new ArrayList<>();
+        try {
+            if (Intent.ACTION_SEND.equals(act)) {
+                Uri u = i.getParcelableExtra(Intent.EXTRA_STREAM);
+                if (u != null) {
+                    uris.add(u);
+                }
+            } else if (Intent.ACTION_SEND_MULTIPLE.equals(act)) {
+                ArrayList<Uri> l = i.getParcelableArrayListExtra(Intent.EXTRA_STREAM);
+                if (l != null) {
+                    uris.addAll(l);
+                }
+            } else if (Intent.ACTION_VIEW.equals(act) && i.getData() != null) {
+                uris.add(i.getData());
+            }
+        } catch (Exception e) {
+            // ignorieren
+        }
+        if (uris.isEmpty()) {
+            return out;
+        }
+        i.setAction(Intent.ACTION_MAIN); // nur einmal verarbeiten
+        ContentResolver cr = getContext().getContentResolver();
+        for (Uri u : uris) {
+            if (out.length() >= 20) {
+                break;
+            }
+            try (java.io.InputStream in = cr.openInputStream(u)) {
+                if (in == null) {
+                    continue;
+                }
+                ByteArrayOutputStream o = new ByteArrayOutputStream();
+                byte[] buf = new byte[65536];
+                int n;
+                while ((n = in.read(buf)) > 0) {
+                    o.write(buf, 0, n);
+                    if (o.size() > 25 * 1024 * 1024) {
+                        throw new Exception("zu gross");
+                    }
+                }
+                String name = "Rechnung.pdf";
+                try (Cursor c = cr.query(u, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+                    if (c != null && c.moveToFirst() && !c.isNull(0)) {
+                        name = c.getString(0);
+                    }
+                } catch (Exception e) {
+                    // Name bleibt Standard
+                }
+                String mime = cr.getType(u);
+                if (mime == null) {
+                    mime = name.toLowerCase().endsWith(".pdf") ? "application/pdf" : "image/jpeg";
+                }
+                JSObject f = new JSObject();
+                f.put("name", name);
+                f.put("type", mime);
+                f.put("data", Base64.encodeToString(o.toByteArray(), Base64.NO_WRAP));
+                out.put(f);
+            } catch (Exception e) {
+                // Datei ueberspringen
+            }
+        }
+        return out;
+    }
 
     private static String clean(String name) {
         String n = name == null ? "datei" : name.replaceAll("[\\\\/:*?\"<>|]", "_").trim();

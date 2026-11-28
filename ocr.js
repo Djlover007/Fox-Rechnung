@@ -166,11 +166,12 @@ function ocFindK(k){
   return null;
 }
 function readB64(file){return new Promise(function(res,rej){var r=new FileReader();r.onload=function(){res(String(r.result).split(',')[1]||'');};r.onerror=function(){rej(new Error('Datei nicht lesbar'));};r.readAsDataURL(file);});}
-async function ocrFile(file,idx,total){
-  var isPdf=/pdf/i.test(file.type||'')||/\.pdf$/i.test(file.name||'');
-  $('#ocrS').textContent='Lese '+(total>1?(idx+1)+' von '+total+': ':'')+(file.name||'Datei')+' …';
-  var b64=await readB64(file);
-  var r=await R.ocr({data:b64,mime:isPdf?'application/pdf':(file.type||'image/jpeg')});
+/* f = {name, type, b64} */
+async function ocrFile(f,idx,total){
+  var isPdf=/pdf/i.test(f.type||'')||/\.pdf$/i.test(f.name||'');
+  var st=$('#ocrS');if(st)st.textContent='Lese '+(total>1?(idx+1)+' von '+total+': ':'')+(f.name||'Datei')+' …';
+  var b64=f.b64;
+  var r=await R.ocr({data:b64,mime:isPdf?'application/pdf':(f.type||'image/jpeg')});
   var pages=r.pages||[];
   if(!pages.some(function(p){return p.lines&&p.lines.length;}))throw new Error('Kein Text erkannt');
   var res=ocParse(pages);
@@ -180,31 +181,42 @@ async function ocrFile(file,idx,total){
   var nrDup=res.nr&&D.docs.some(function(x){return x.nr===res.nr&&x.status!=='entwurf';});
   var d={id:uid(),typ:'RE',alt:true,status:'entwurf',nr:res.nr,kundeId:k?k.id:'',datum:res.datum,leistung:res.leistung||res.datum,leistungBis:'',ziel:0,gueltig:0,
     betreff:'',intro:'',outro:'',bezahltAm:'',kuAlt:res.ku,pos:res.pos,created:Date.now(),ocr:{miss:res.miss,gross:res.gross,dup:nrDup}};
-  if(res.gross!=null&&res.gross<0)d.typ='RE';
-  try{var nm=safe((res.nr?res.nr+' ':'')+'Original '+(file.name||'').replace(/\.[a-z]+$/i,'')).slice(0,90)+(isPdf?'.pdf':(/png/i.test(file.type)?'.png':'.jpg'));
-    var s=await R.saveFile({data:b64,name:nm,mime:isPdf?'application/pdf':(file.type||'image/jpeg'),folder:(res.datum||'').slice(0,4)||'Alt'});
+  try{var nm=safe((res.nr?res.nr+' ':'')+'Original '+(f.name||'').replace(/\.[a-z]+$/i,'')).slice(0,90)+(isPdf?'.pdf':(/png/i.test(f.type)?'.png':'.jpg'));
+    var s=await R.saveFile({data:b64,name:nm,mime:isPdf?'application/pdf':(f.type||'image/jpeg'),folder:(res.datum||'').slice(0,4)||'Alt'});
     d.orig={uri:s.uri,path:s.path,name:nm,img:!isPdf};}catch(e){}
   D.docs.unshift(d);store();
   return d;
 }
-$('#fileIn').addEventListener('change',async function(e){
-  if(fileMode!=='ocr')return;
-  var files=Array.prototype.slice.call(e.target.files||[]);e.target.multiple=false;
-  if(!files.length)return;
+async function ocrMany(list){
+  if(!list.length)return;
+  if(!R||!R.ocr){toast('PDF einlesen geht nur in der Android-App.');return;}
   openSheet('<h3>Rechnung wird gelesen</h3><div class="srow"><b id="ocrS"><span class="spin"></span></b><small>Die Texterkennung läuft auf dem Handy, nichts wird hochgeladen.</small></div>');
   var made=[],fail=[];
-  for(var i=0;i<files.length;i++){
-    try{made.push(await ocrFile(files[i],i,files.length));}
-    catch(x){fail.push((files[i].name||'Datei')+': '+errText(x).slice(0,80));}
+  for(var i=0;i<list.length;i++){
+    try{var f=list[i];if(!f.b64&&f.file)f.b64=await readB64(f.file);made.push(await ocrFile(f,i,list.length));}
+    catch(x){fail.push((list[i].name||'Datei')+': '+errText(x).slice(0,80));}
   }
   closeSheet();
   if(made.length===1&&!fail.length){go('edit',made[0].id);return;}
   docFilter='entwurf';go('docs');
   openSheet('<h3>'+made.length+' Rechnung'+(made.length===1?'':'en')+' eingelesen</h3>'+
     (made.length?'<div class="srow"><small style="color:var(--fg)">Sie liegen als Entwürfe unter „Entwürfe“. Öffne jede kurz, prüf die Angaben und tippe auf Speichern.</small></div>':'')+
-    (fail.length?'<div class="srow"><b>Nicht geklappt</b>'+fail.map(function(f){return '<small>'+esc(f)+'</small>';}).join('')+'</div>':'')+
+    (fail.length?'<div class="srow"><b>Nicht geklappt</b>'+fail.map(function(x){return '<small>'+esc(x)+'</small>';}).join('')+'</div>':'')+
     '<button class="btn pri wide" data-act="close">OK</button>');
+}
+$('#fileIn').addEventListener('change',function(e){
+  if(fileMode!=='ocr')return;
+  var files=Array.prototype.slice.call(e.target.files||[]);e.target.multiple=false;
+  ocrMany(files.map(function(f){return {name:f.name,type:f.type,file:f};}));
 });
+/* Geteilt aus Gmail, WhatsApp, Dateien … */
+async function takeShared(){
+  if(!R||!R.getShared)return;
+  try{var r=await R.getShared(),fs=(r&&r.files)||[];
+    if(fs.length)ocrMany(fs.map(function(f){return {name:f.name,type:f.type,b64:f.data};}));}catch(e){}
+}
+if(R&&R.addListener){try{R.addListener('shared',function(){takeShared();});}catch(e){}}
+setTimeout(takeShared,1000);
 document.addEventListener('click',function(e){
   var b=e.target.closest('[data-act]');if(!b)return;
   if(b.dataset.act==='ocr-start')ocrStart();

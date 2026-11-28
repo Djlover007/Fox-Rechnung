@@ -791,7 +791,7 @@ function dataSheet(){
     '<div class="srow"><b>Sicherung</b><small>Eine Datei mit allen Kunden, Artikeln, Belegen und Einstellungen. Bewahre sie z. B. in Google Drive auf.</small>'+
     '<div class="g2"><button class="btn sm" data-act="bak-save">'+ic('down')+'Speichern</button><button class="btn sm" data-act="bak-share">'+ic('share')+'Senden</button></div>'+
     '<button class="btn sm" data-act="bak-load">'+ic('undo')+'Sicherung laden</button></div>'+
-    '<div class="srow"><b>Rechnungen aus PDF einlesen</b><small>PDFs oder Fotos alter Rechnungen wählen (auch mehrere). Die App erkennt Nummer, Datum, Kunde, Positionen und Beträge.</small><button class="btn sm" data-act="ocr-start">'+ic('eye')+'PDFs wählen</button></div>'+
+    '<div class="srow"><b>Rechnungen aus PDF einlesen</b><small>PDFs oder Fotos alter Rechnungen wählen (auch mehrere). Die App erkennt Nummer, Datum, Kunde, Positionen und Beträge.</small><small><b>Aus Gmail:</b> gesendete Mail öffnen › beim PDF-Anhang auf Teilen › Fox Rechnung.</small><button class="btn sm" data-act="ocr-start">'+ic('eye')+'PDFs wählen</button></div>'+
     '<div class="srow"><b>Alte Rechnungen importieren</b><small>Aus einer CSV- oder Excel-Datei, z. B. dem Export aus lexoffice, sevDesk oder deiner eigenen Liste.</small>'+
     '<button class="btn sm" data-act="imp-start">'+ic('down')+'Datei wählen</button>'+
     (D.lastImp?'<button class="btn sm" data-act="imp-undo">'+ic('undo')+'Letzten Import rückgängig ('+D.lastImp.n+' Rechnungen)</button>':'')+'</div>');
