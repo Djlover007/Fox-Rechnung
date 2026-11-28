@@ -148,6 +148,30 @@ public class RechnungPlugin extends Plugin {
         }
     }
 
+    // Liest eine zuvor gespeicherte Datei (z. B. angehaengtes Original-PDF) wieder ein.
+    @PluginMethod
+    public void readUri(PluginCall call) {
+        final String u = call.getString("uri", "");
+        new Thread(() -> {
+            try (java.io.InputStream in = getContext().getContentResolver().openInputStream(Uri.parse(u))) {
+                if (in == null) {
+                    throw new Exception("Datei nicht gefunden");
+                }
+                ByteArrayOutputStream o = new ByteArrayOutputStream();
+                byte[] buf = new byte[65536];
+                int n;
+                while ((n = in.read(buf)) > 0) {
+                    o.write(buf, 0, n);
+                }
+                JSObject r = new JSObject();
+                r.put("data", Base64.encodeToString(o.toByteArray(), Base64.NO_WRAP));
+                call.resolve(r);
+            } catch (Exception e) {
+                call.reject("Datei nicht gefunden");
+            }
+        }).start();
+    }
+
     // Vorschau in der App: Android zeichnet jede PDF-Seite als Bild (weisser Hintergrund).
     @PluginMethod
     public void render(PluginCall call) {

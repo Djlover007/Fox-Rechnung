@@ -43,7 +43,7 @@ function getDoc(id){for(var i=0;i<D.docs.length;i++)if(D.docs[i].id===id)return 
 function getK(id){for(var i=0;i<D.kunden.length;i++)if(D.kunden[i].id===id)return D.kunden[i];return null;}
 function getA(id){for(var i=0;i<D.artikel.length;i++)if(D.artikel[i].id===id)return D.artikel[i];return null;}
 function kOf(d){return d.k||getK(d.kundeId);}
-function kuOf(d){return d.status==='entwurf'?!!D.set.ku:!!d.ku;}
+function kuOf(d){if(d.status==='entwurf')return (d.alt&&d.kuAlt!=null)?!!d.kuAlt:!!D.set.ku;return !!d.ku;}
 function kName(k){return k?(k.firma||k.name||'Ohne Namen'):'';}
 function due(d){return addDays(d.datum,d.ziel);}
 function stat(d){
@@ -159,6 +159,7 @@ function renderDocs(){
   var list=D.docs.filter(docMatch).sort(function(a,b){return (b.datum||'').localeCompare(a.datum||'')||(b.nr||'~').localeCompare(a.nr||'~');});
   var sum=0;list.forEach(function(d){if(d.typ!=='AN'||docFilter==='AN')sum+=calc(d).gross;});
   var h='<div class="view"><div class="newrow"><button class="btn pri" data-act="new" data-t="RE">'+ic('plus')+'Neue Rechnung</button><button class="btn" data-act="new" data-t="AN">'+ic('plus')+'Angebot</button></div>'+
+    '<button class="btn sm" data-act="new-alt" style="align-self:flex-start">'+ic('undo')+'Alte Rechnung nachtragen</button>'+
     '<div class="srch">'+ic('search')+'<input type="search" id="docQ" placeholder="Suchen: Nummer, Kunde, Leistung" value="'+esc(docQ)+'"></div>'+
     '<div class="chips scroll">'+FIL.map(function(f){return '<button class="chip" data-act="filter" data-f="'+f[0]+'" aria-pressed="'+(docFilter===f[0])+'">'+f[1]+'</button>';}).join('')+'</div>';
   h+='<div id="docList">'+docListHtml(list,sum)+'</div></div>';
@@ -244,16 +245,18 @@ function artSave(id){
 }
 
 /* ================= Beleg bearbeiten (Entwurf) ================= */
-function newDoc(typ,kundeId){
+function newDoc(typ,kundeId,alt){
   var d={id:uid(),typ:typ,status:'entwurf',kundeId:kundeId||'',datum:today(),leistung:today(),leistungBis:'',ziel:+D.set.ziel,gueltig:+D.set.gueltig,betreff:'',
     intro:D.set['intro'+typ]||'',outro:D.set['outro'+typ]||'',pos:[{t:'',d:'',m:1,e:'Stück',p:0,u:+D.set.ust}],created:Date.now()};
+  if(alt){d.alt=true;d.nr='';d.datum='';d.leistung='';d.intro='';d.outro='';d.bezahltAm='';d.kuAlt=!!D.set.ku;d.pos[0].e='Pauschal';}
   D.docs.unshift(d);store();closeSheet();go('edit',d.id);
 }
-function isEmptyDraft(d){return d&&d.status==='entwurf'&&!d.kundeId&&!(d.pos||[]).some(function(p){return p.t||cents(p.p);});}
+function isEmptyDraft(d){return d&&d.status==='entwurf'&&!d.kundeId&&!d.nr&&!d.orig&&!(d.pos||[]).some(function(p){return p.t||cents(p.p);});}
 function cleanupDraft(id){var d=getDoc(id);if(isEmptyDraft(d)){D.docs.splice(D.docs.indexOf(d),1);store();}}
 function renderEdit(){
   var d=getDoc(cur);if(!d){go('docs');return;}
   if(d.status!=='entwurf'){view='show';renderShow();return;}
+  if(d.alt){renderEditAlt(d);return;}
   var k=kOf(d),ku=kuOf(d);
   var h='<div class="view f"><div class="topbar"><button class="ib" data-act="back" aria-label="Zurück">'+ic('back')+'</button><h2>'+docName(d)+' <small class="hint" style="font-weight:600">Entwurf</small></h2></div>';
   if(d.typ!=='ST')h+='<div class="chips"><button class="chip" data-act="etyp" data-t="RE" aria-pressed="'+(d.typ==='RE')+'">Rechnung</button><button class="chip" data-act="etyp" data-t="AN" aria-pressed="'+(d.typ==='AN')+'">Angebot</button></div>';
@@ -272,6 +275,31 @@ function renderEdit(){
   h+='<div class="box"><div class="sum" id="sum">'+sumHtml(d)+'</div></div>';
   h+='<div class="g2"><button class="btn" data-act="preview">'+ic('eye')+'Vorschau</button><button class="btn pri" data-act="finish">'+ic('check')+'Fertigstellen</button></div>'+
     '<p class="hint" style="text-align:center">Wird automatisch gespeichert.</p><button class="lnk" data-act="ddel">Entwurf löschen</button></div>';
+  $('#main').innerHTML=h;
+}
+function kundeBox(k){
+  var h='<div class="box"><p class="lbl" style="margin:0">Kunde</p>';
+  if(k)h+='<div class="kbox"><div class="tx"><b>'+esc(kName(k))+'</b><small>'+esc([k.firma?k.name:'',k.str,[k.plz,k.ort].join(' ').trim()].filter(Boolean).join(', '))+'</small></div><button class="btn sm" data-act="pickk">Ändern</button></div>';
+  else h+='<button class="btn pri wide" data-act="pickk">'+ic('users')+'Kunde wählen</button>';
+  return h+'</div>';
+}
+/* Alte Rechnung nachtragen: Nummer und Daten wie auf dem Original */
+function renderEditAlt(d){
+  var k=kOf(d),ku=kuOf(d);
+  var h='<div class="view f"><div class="topbar"><button class="ib" data-act="back" aria-label="Zurück">'+ic('back')+'</button><h2>Alte Rechnung nachtragen</h2></div>'+
+    '<p class="hint">Übertrag die Angaben so, wie sie auf deiner alten Rechnung stehen. Es reicht eine Position mit dem Gesamtbetrag.</p>'+kundeBox(k);
+  h+='<div class="box"><div class="g2"><label class="fl"><span>Rechnungsnummer</span><input type="text" data-f="nr" value="'+esc(d.nr||'')+'" placeholder="wie auf dem Original"></label>'+
+    '<label class="fl"><span>Rechnungsdatum</span><input type="date" data-f="datum" value="'+esc(d.datum||'')+'"></label></div>'+
+    '<div class="g2"><label class="fl"><span>Leistungsdatum</span><input type="date" data-f="leistung" value="'+esc(d.leistung||'')+'"></label>'+
+    '<label class="fl"><span>Bezahlt am</span><input type="date" data-f="bezahltAm" value="'+esc(d.bezahltAm||'')+'"></label></div>'+
+    '<small class="hint">„Bezahlt am“ leer lassen, wenn die Rechnung noch offen ist.</small>'+
+    '<div class="srow line" style="padding:6px 0;background:none"><div><b>Ohne Umsatzsteuer</b><br><small>Kleinunternehmer (§ 19 UStG) zu der Zeit</small></div><input type="checkbox" class="sw" data-act="altku"'+(ku?' checked':'')+' aria-label="Ohne Umsatzsteuer"></div></div>';
+  h+='<p class="lbl" style="margin:4px 0 -6px">Positionen</p><div class="list" id="posList">'+d.pos.map(function(p,i){return posHtml(p,i,ku,d.pos.length);}).join('')+'</div>'+
+    '<div class="g2"><button class="btn" data-act="padd">'+ic('plus')+'Position</button><button class="btn" data-act="pickart">'+ic('box')+'Aus Artikeln</button></div>';
+  h+='<div class="box"><div class="sum" id="sum">'+sumHtml(d)+'</div></div>';
+  h+='<div class="box"><p class="lbl" style="margin:0">Original-PDF</p>'+(d.orig?'<div class="kbox"><div class="tx"><b>'+esc(d.orig.name)+'</b><small>gespeichert unter '+esc(d.orig.path||'Download › Fox Rechnung')+'</small></div><button class="btn sm" data-act="origview">Ansehen</button></div>':'<small class="hint">Optional: Häng das PDF der alten Rechnung an. Es wird unter Download › Fox Rechnung › Jahr abgelegt.</small>')+
+    '<button class="btn wide" data-act="origpick">'+ic('plus')+(d.orig?'Anderes PDF wählen':'PDF anhängen')+'</button></div>';
+  h+='<button class="btn pri wide" data-act="finish">'+ic('check')+'Speichern</button><p class="hint" style="text-align:center">Wird automatisch als Entwurf gespeichert.</p><button class="lnk" data-act="ddel">Verwerfen</button></div>';
   $('#main').innerHTML=h;
 }
 function posHtml(p,i,ku,n){
@@ -337,6 +365,15 @@ function pickFilter(q){
 /* Fertigstellen */
 function checkDoc(d){
   var miss=[];var f=D.firm;
+  if(d.alt){
+    var nr=String(d.nr||'').trim();
+    if(!nr)miss.push('die Rechnungsnummer');
+    else if(D.docs.some(function(x){return x!==d&&x.nr===nr&&x.status!=='entwurf';}))miss.push('eine andere Rechnungsnummer – '+nr+' gibt es schon');
+    if(!d.kundeId||!getK(d.kundeId))miss.push('einen Kunden');
+    if(!d.datum)miss.push('das Rechnungsdatum');
+    if(!d.pos.some(function(p){return p.t&&(+p.m);}))miss.push('mindestens eine Position mit Bezeichnung');
+    return miss;
+  }
   if(!f.name||!f.str||!f.plz||!f.ort)miss.push('deine Firmendaten (Name und Adresse)');
   if(d.typ!=='AN'&&!f.stnr&&!f.ustid)miss.push('deine Steuernummer oder USt-IdNr. (Pflicht auf Rechnungen)');
   if(!d.kundeId||!getK(d.kundeId))miss.push('einen Kunden');
@@ -354,6 +391,7 @@ function finishSheet(){
       (needFirm?'<button class="btn pri wide" data-act="set-firm">Firmendaten öffnen</button>':'')+'<button class="btn wide" data-act="close">OK</button>');
     return;
   }
+  if(d.alt){finishDoc();return;}
   var n=nextNr(d.typ,d.datum),c=calc(d);
   openSheet('<h3>'+docName(d)+' fertigstellen?</h3><div class="srow"><b>'+esc(n.nr)+' · '+eur(c.gross)+'</b><small>'+esc(kName(getK(d.kundeId)))+'</small></div>'+
     (d.typ==='AN'?'<p class="hint">Das Angebot bekommt seine Nummer. Später kannst du es mit einem Tipp in eine Rechnung umwandeln.</p>':
@@ -364,6 +402,12 @@ function finishSheet(){
 async function finishDoc(){
   var d=getDoc(cur);if(!d||d.status!=='entwurf')return;
   if(checkDoc(d).length){finishSheet();return;}
+  if(d.alt){
+    d.nr=String(d.nr).trim();d.pos=d.pos.filter(function(p){return p.t||cents(p.p);});
+    d.ku=kuOf(d);d.k=Object.assign({},getK(d.kundeId));d.f=firmSnap();d.fin=Date.now();if(!d.leistung)d.leistung=d.datum;
+    d.ziel=0;d.status=d.bezahltAm?'bezahlt':'offen';if(!d.bezahltAm)delete d.bezahltAm;
+    store();closeSheet();view='show';render();$('#main').scrollTop=0;toast('Rechnung '+d.nr+' nachgetragen.');return;
+  }
   var n=nextNr(d.typ,d.datum);
   d.pos=d.pos.filter(function(p){return p.t||cents(p.p);});
   d.nr=n.nr;D.seq[n.key]=Math.max(D.seq[n.key]||0,n.n);
@@ -380,15 +424,21 @@ function renderShow(){
   if(d.status==='entwurf'){view='edit';renderEdit();return;}
   var k=kOf(d),c=calc(d),s=stat(d);
   var h='<div class="view"><div class="topbar"><button class="ib" data-act="back" aria-label="Zurück">'+ic('back')+'</button><h2>'+esc(d.nr)+'</h2>'+pill(d)+'</div>';
-  h+='<div class="prev"><small class="hint">'+docName(d)+' an</small><b style="font-size:18px">'+esc(kName(k))+'</b><div class="big">'+eur(c.gross)+'</div>'+
+  h+='<div class="prev"><small class="hint">'+(d.alt?'Nachgetragene Rechnung an':docName(d)+' an')+'</small><b style="font-size:18px">'+esc(kName(k))+'</b><div class="big">'+eur(c.gross)+'</div>'+
     (c.ku?'<small class="hint">ohne USt. (§ 19 UStG)</small>':'<small class="hint">davon USt. '+eur(c.tax)+'</small>')+
     '<div class="pr" style="margin-top:6px"><span><small>Datum</small>'+dDE(d.datum)+'</span>'+
-    (d.typ==='RE'?'<span><small>Fällig</small><b'+(s==='ueber'?' style="color:var(--bad)"':'')+'>'+dDE(due(d))+'</b></span>':'')+
+    (d.typ==='RE'&&!d.alt?'<span><small>Fällig</small><b'+(s==='ueber'?' style="color:var(--bad)"':'')+'>'+dDE(due(d))+'</b></span>':'')+
     (d.typ==='AN'?'<span><small>Gültig bis</small>'+dDE(addDays(d.datum,d.gueltig))+'</span>':'')+
     (d.bezahltAm?'<span><small>Bezahlt am</small>'+dDE(d.bezahltAm)+'</span>':'')+
     (d.ref?'<span><small>Storniert</small>'+esc(d.ref)+'</span>':'')+
     (d.stornoNr?'<span><small>Storno</small>'+esc(d.stornoNr)+'</span>':'')+'</div></div>';
   if(s==='ueber')h+='<div class="note bad">Seit '+dDE(due(d))+' überfällig. Schick eine freundliche Zahlungserinnerung.</div>';
+  if(d.alt){
+    h+='<div class="acts">'+(d.orig?'<button class="btn" data-act="origview">'+ic('eye')+'Original</button><button class="btn" data-act="origshare">'+ic('share')+'Teilen</button>':'<button class="btn" data-act="origpick">'+ic('plus')+'PDF anhängen</button>')+
+      (d.status==='offen'?'<button class="btn grn" data-act="paid">'+ic('check')+'Bezahlt</button>':'')+(d.status==='bezahlt'?'<button class="btn" data-act="unpaid">'+ic('undo')+'Doch offen</button>':'')+
+      (d.status!=='storniert'?'<button class="btn" data-act="altedit">'+ic('undo')+'Bearbeiten</button>':'')+
+      '<button class="btn" data-act="new-alt">'+ic('plus')+'Nächste</button></div>';
+  }else{
   h+='<div class="acts">'+
     '<button class="btn" data-act="pdf">'+ic('eye')+'PDF ansehen</button>'+
     '<button class="btn" data-act="mail">'+ic('mail')+'Per E-Mail</button>'+
@@ -405,10 +455,12 @@ function renderShow(){
     else h+='<button class="btn" data-act="anopen">'+ic('undo')+'Wieder offen</button>';
   }
   h+='<button class="btn" data-act="dup">'+ic('copy')+'Kopieren</button></div>';
+  }
   h+='<div class="box"><p class="lbl" style="margin:0">Positionen</p>';
   d.pos.forEach(function(p){h+='<div class="kpi"><span><b>'+esc(p.t)+'</b><br><small class="hint">'+nf(p.m)+' '+esc(p.e||'')+' × '+eur(cents(p.p))+(c.ku?'':' · '+(+p.u||0)+' %')+'</small></span><b>'+eur(lineC(p))+'</b></div>';});
   h+='<div class="sum" style="margin-top:6px">'+sumHtml(d)+'</div></div>';
   if(d.typ==='AN')h+='<button class="lnk" data-act="ddel">Angebot löschen</button>';
+  else if(d.alt)h+='<p class="hint" style="text-align:center">Nachgetragen – zählt im Umsatz und in der Liste für den Steuerberater.</p>';
   else h+='<p class="hint" style="text-align:center">Fertige Rechnungen lassen sich nicht löschen oder ändern (Aufbewahrungspflicht 8 Jahre).</p>';
   $('#main').innerHTML=h+'</div>';
 }
@@ -563,12 +615,29 @@ async function savePdf(d,quiet,mode){
   }catch(e){toast('PDF speichern fehlgeschlagen: '+errText(e).slice(0,150),6000);}
 }
 var pv=null;
+async function origB64(d){
+  if(!d.orig)throw new Error('Kein Original angehängt');
+  if(R&&d.orig.uri){var r=await R.readUri({uri:d.orig.uri});return r.data;}
+  if(d.orig.web)return d.orig.web;
+  throw new Error('Original nicht gefunden');
+}
+async function openOrig(d){
+  try{var b=await origB64(d);openB64(b,d.orig.name,d.nr+' (Original)',{orig:true,d:d});}
+  catch(e){toast(errText(e).slice(0,200)+' – evtl. wurde die Datei gelöscht oder verschoben. Häng sie neu an.',7000);}
+}
+async function shareOrig(d){
+  try{var b=await origB64(d);if(R)await R.share({data:b,name:d.orig.name,mime:'application/pdf',subject:'Rechnung '+d.nr,text:'',email:'',title:'Senden mit'});else webDownload(b,d.orig.name,'application/pdf');}
+  catch(e){toast(errText(e).slice(0,200),6000);}
+}
 async function openPdf(d,mode){
   var P,name,b64;
   try{P=makePdf(d,mode);name=fileName(d,mode==='erinnerung'?'Erinnerung':'');b64=pdfB64(P);}catch(e){toast('PDF konnte nicht erstellt werden: '+errText(e).slice(0,150),6000);return;}
-  pv={d:d,mode:mode,b64:b64,name:name};
+  openB64(b64,name,mode==='erinnerung'?'Zahlungserinnerung':(d.nr||'Vorschau'),{d:d,mode:mode});
+}
+async function openB64(b64,name,title,o){
+  pv={d:o.d,mode:o.mode,orig:!!o.orig,b64:b64,name:name};
   var el=$('#pv');
-  el.innerHTML='<div class="pvbar"><button class="ib" data-act="pvclose" aria-label="Schließen">'+ic('back')+'</button><b>'+esc(mode==='erinnerung'?'Zahlungserinnerung':(d.nr||'Vorschau'))+'</b>'+
+  el.innerHTML='<div class="pvbar"><button class="ib" data-act="pvclose" aria-label="Schließen">'+ic('back')+'</button><b>'+esc(title)+'</b>'+
     '<button class="ib" data-act="pvmail" aria-label="Per E-Mail">'+ic('mail')+'</button><button class="ib" data-act="pvshare" aria-label="Teilen">'+ic('share')+'</button><button class="ib" data-act="pvext" aria-label="In anderer App öffnen">'+ic('arrow')+'</button></div>'+
     '<div class="pvpages" id="pvp"><div class="pvwait"><span class="spin"></span> Vorschau wird erstellt …</div></div>';
   el.hidden=false;
@@ -580,7 +649,7 @@ async function openPdf(d,mode){
       if(!pages.length)throw new Error('Keine Seiten');
       $('#pvp').innerHTML=pages.map(function(p,i){return '<img src="data:image/jpeg;base64,'+p+'" alt="Seite '+(i+1)+'" data-act="pvzoom">';}).join('')+'<p class="pvhint">Tippen zum Vergrößern</p>';
     }else{
-      $('#pvp').innerHTML='<iframe src="'+URL.createObjectURL(P.output('blob'))+'" title="PDF"></iframe>';
+      $('#pvp').innerHTML='<iframe src="data:application/pdf;base64,'+b64+'" title="PDF"></iframe>';
     }
   }catch(e){
     $('#pvp').innerHTML='<div class="pvwait" style="flex-direction:column">Vorschau fehlgeschlagen: '+esc(errText(e).slice(0,200))+'<button class="btn pri" data-act="pvext">In PDF-App öffnen</button></div>';
@@ -685,6 +754,18 @@ $('#fileIn').addEventListener('change',function(e){
       D.firm.logo=cv.toDataURL('image/png');if(D.firm.logo.length>400000)D.firm.logo=(function(){var c2=document.createElement('canvas');c2.width=cv.width;c2.height=cv.height;var x=c2.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c2.width,c2.height);x.drawImage(cv,0,0);return c2.toDataURL('image/jpeg',0.85);})();
       store();logoSheet();toast('Logo gespeichert.');};img.onerror=function(){toast('Bild konnte nicht gelesen werden.');};img.src=rd.result;};
     rd.readAsDataURL(file);
+  }else if(fileMode==='orig'){
+    var od=getDoc(cur);if(!od)return;
+    if(!/pdf$/i.test(file.type||'')&&!/\.pdf$/i.test(file.name||'')){toast('Bitte eine PDF-Datei wählen.');return;}
+    rd.onload=async function(){
+      var b64=String(rd.result).split(',')[1]||'';
+      var nm=safe((od.nr?od.nr+' ':'')+'Original '+(file.name||'').replace(/\.pdf$/i,'')).slice(0,90)+'.pdf';
+      try{
+        if(R){var r=await R.saveFile({data:b64,name:nm,mime:'application/pdf',folder:yearOf(od)||'Alt'});od.orig={uri:r.uri,path:r.path,name:nm};}
+        else od.orig={name:nm,web:b64.length<300000?b64:''};
+        store();render();toast('PDF angehängt.');
+      }catch(e){toast('Anhängen fehlgeschlagen: '+errText(e).slice(0,150),6000);}
+    };rd.readAsDataURL(file);
   }else if(fileMode==='backup'){
     rd.onload=function(){
       try{var j=JSON.parse(rd.result);if(!j||!Array.isArray(j.docs)||!j.set)throw new Error('Das ist keine Fox-Rechnung-Sicherung.');
@@ -710,7 +791,7 @@ function csvFor(y){
   var rows=[['Belegnummer','Belegart','Datum','Leistungsdatum','Kunde','Kundennr.','Netto','USt.','Brutto','Status','Fällig am','Bezahlt am','Bezug']];
   D.docs.filter(function(d){return isUms(d)&&yearOf(d)===y;}).sort(function(a,b){return (a.nr||'').localeCompare(b.nr||'');}).forEach(function(d){
     var c=calc(d),k=kOf(d)||{};
-    rows.push([d.nr,docName(d),dDE(d.datum),dDE(d.leistung)+(d.leistungBis?' – '+dDE(d.leistungBis):''),kName(k),k.nr||'',money(c.net),money(c.tax),money(c.gross),(STL[stat(d)]||[d.status])[0],d.typ==='RE'?dDE(due(d)):'',dDE(d.bezahltAm||''),d.ref||d.stornoNr||'']);
+    rows.push([d.nr,docName(d),dDE(d.datum),dDE(d.leistung)+(d.leistungBis?' – '+dDE(d.leistungBis):''),kName(k),k.nr||'',money(c.net),money(c.tax),money(c.gross),(STL[stat(d)]||[d.status])[0],d.typ==='RE'&&!d.alt?dDE(due(d)):'',dDE(d.bezahltAm||''),d.ref||d.stornoNr||'']);
   });
   return '﻿'+rows.map(function(r){return r.map(function(v){v=String(v==null?'':v);return /[;"\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v;}).join(';');}).join('\r\n');
 }
@@ -815,14 +896,20 @@ document.addEventListener('click',async function(e){
     case 'pdf':if(d)openPdf(d);break;
     case 'pvclose':closePv();break;
     case 'pvext':pvExternal();break;
-    case 'pvshare':if(pv)sharePdf(pv.d,false,pv.mode);break;
-    case 'pvmail':if(pv)sharePdf(pv.d,true,pv.mode);break;
+    case 'pvshare':if(pv){if(pv.orig)shareOrig(pv.d);else sharePdf(pv.d,false,pv.mode);}break;
+    case 'pvmail':if(pv){if(pv.orig)shareOrig(pv.d);else sharePdf(pv.d,true,pv.mode);}break;
     case 'pvzoom':b.classList.toggle('z');break;
     case 'share':if(d)sharePdf(d,false);break;
     case 'mail':if(d)sharePdf(d,true);break;
     case 'savepdf':if(d)savePdf(d);break;
     case 'paid':if(d)openSheet('<h3>Als bezahlt markieren</h3><div class="srow"><b>'+esc(d.nr)+' · '+eur(calc(d).gross)+'</b><label class="fl"><span>Zahlung eingegangen am</span><input type="date" id="paidAt" value="'+today()+'"></label></div><button class="btn grn wide" data-act="paid-go">'+ic('check')+'Bezahlt</button><button class="btn wide" data-act="close">Abbrechen</button>');break;
     case 'paid-go':if(d){d.status='bezahlt';d.bezahltAm=$('#paidAt').value||today();store();closeSheet();renderShow();toast('Super, '+d.nr+' ist bezahlt.');}break;
+    case 'new-alt':newDoc('RE',d&&d.alt?d.kundeId:'',true);break;
+    case 'altku':if(d){d.kuAlt=b.checked;store();renderEdit();}break;
+    case 'origpick':pickFile('orig','application/pdf');break;
+    case 'origview':if(d)openOrig(d);break;
+    case 'origshare':if(d)shareOrig(d);break;
+    case 'altedit':if(d&&d.alt){d.status='entwurf';d.kuAlt=d.ku;store();go('edit',d.id);}break;
     case 'unpaid':if(d){d.status='offen';delete d.bezahltAm;store();renderShow();}break;
     case 'remind':if(d)openSheet('<h3>Zahlungserinnerung</h3><p class="hint">Freundliches Schreiben mit Betrag, neuer Frist (7 Tage) und GiroCode.</p><div class="acts"><button class="btn" data-act="rem-pdf">'+ic('eye')+'Ansehen</button><button class="btn" data-act="rem-mail">'+ic('mail')+'Per E-Mail</button><button class="btn" data-act="rem-share">'+ic('share')+'Teilen</button><button class="btn" data-act="rem-save">'+ic('down')+'Speichern</button></div>');break;
     case 'rem-pdf':if(d){closeSheet();openPdf(d,'erinnerung');}break;
