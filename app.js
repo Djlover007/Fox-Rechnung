@@ -487,6 +487,8 @@ function stornoDoc(d){
 }
 
 /* ================= PDF ================= */
+function ppName(f){return String((f&&f.paypal)||'').trim().replace(/^https?:\/\//i,'').replace(/^(www\.)?paypal\.me\//i,'').replace(/\/.*$/,'').replace(/[^A-Za-z0-9_.-]/g,'');}
+function ppLink(f,amount){return 'https://paypal.me/'+ppName(f)+'/'+(amount/100).toFixed(2)+'EUR';}
 function giroPayload(f,amount,text){
   var iban=String(f.iban||'').replace(/\s+/g,'').toUpperCase(),bic=String(f.bic||'').replace(/\s+/g,'').toUpperCase();
   return ['BCD','002','1','SCT',bic,String(f.kontoinhaber||f.name||'').slice(0,70),iban,'EUR'+(amount/100).toFixed(2),'','',String(text).slice(0,140)].join('\n');
@@ -585,12 +587,21 @@ function makePdf(d,mode){
     para(d.outro);
   }
   function payBlock(amount,purpose){
-    if(!D.set.giro||!F.iban||amount<=0)return;
+    if(amount<=0)return;
+    var giro=D.set.giro&&F.iban,pp=ppName(F);
+    if(!giro&&!pp)return;
     if(y>232)newPage();
-    var qy=y;try{drawQR(P,giroPayload(F,amount,purpose),L,qy,26);}catch(e){return;}
-    font(9.5,'bold');T('Bequem bezahlen mit GiroCode',L+31,qy+5);
-    font(9,'normal',GR);P.splitTextToSize('QR-Code in der Banking-App scannen (Überweisung › Scannen). Empfänger, IBAN, Betrag und Verwendungszweck sind schon eingetragen.',RX-L-31).forEach(function(l,i){T(l,L+31,qy+10+i*4.3);});
-    y=qy+31;
+    var qy=y,blocks=[];
+    if(giro)blocks.push({qr:giroPayload(F,amount,purpose),t:'Bezahlen mit GiroCode',s:'In der Banking-App scannen (Überweisung › Scannen). Betrag und Verwendungszweck sind schon eingetragen.'});
+    if(pp)blocks.push({qr:ppLink(F,amount),t:'Bezahlen mit PayPal',s:'Mit der Handy-Kamera scannen oder öffnen: '+ppLink(F,amount).replace('https://','')+'. Bitte Rechnungsnummer angeben.'});
+    var colW=blocks.length>1?(RX-L)/2:(RX-L);
+    blocks.forEach(function(b,i){
+      var x=L+i*colW;
+      try{drawQR(P,b.qr,x,qy,24);}catch(e){return;}
+      font(9.5,'bold');T(b.t,x+28,qy+5);
+      font(8.5,'normal',GR);P.splitTextToSize(b.s,colW-31).slice(0,4).forEach(function(l,j){T(l,x+28,qy+10+j*4);});
+    });
+    y=qy+33;
   }
   /* Fuß auf jeder Seite */
   var n=P.getNumberOfPages();
@@ -599,7 +610,7 @@ function makePdf(d,mode){
     font(7.3,'normal',GR);
     var c1=[F.name,F.inhaber&&F.inhaber!==F.name?'Inh. '+F.inhaber:'',F.str,[F.plz,F.ort].join(' ').trim()].filter(Boolean);
     var c2=[F.tel?'Tel. '+F.tel:'',F.email,F.web,F.stnr?'Steuernr. '+F.stnr:'',F.ustid?'USt-IdNr. '+F.ustid:''].filter(Boolean);
-    var c3=[F.bank,F.iban?'IBAN '+F.iban:'',F.bic?'BIC '+F.bic:'',F.kontoinhaber&&F.kontoinhaber!==F.name?'Kontoinh. '+F.kontoinhaber:''].filter(Boolean);
+    var c3=[F.bank,F.iban?'IBAN '+F.iban:'',F.bic?'BIC '+F.bic:'',F.kontoinhaber&&F.kontoinhaber!==F.name?'Kontoinh. '+F.kontoinhaber:'',ppName(F)?'paypal.me/'+ppName(F):''].filter(Boolean);
     c1.slice(0,5).forEach(function(l,i){T(l,L,278+i*3.4);});
     c2.slice(0,5).forEach(function(l,i){T(l,85,278+i*3.4);});
     c3.slice(0,5).forEach(function(l,i){T(l,140,278+i*3.4);});
@@ -668,7 +679,7 @@ async function pvExternal(){
 function mailText(d,mode){
   var F=d.f||D.firm;
   return String(D.set.mail||DEF.mail).replace(/\{beleg\}/g,mode==='erinnerung'?'unsere Zahlungserinnerung zur Rechnung':(d.typ==='AN'?'unser Angebot':d.typ==='ST'?'die Stornorechnung':'die Rechnung'))
-    .replace(/\{nr\}/g,d.nr||'').replace(/\{name\}/g,F.inhaber||F.name||'').replace(/\{betrag\}/g,eur(calc(d).gross)).replace(/\{faellig\}/g,dDE(due(d)));
+    .replace(/\{paypal\}/g,ppName(F)?ppLink(F,calc(d).gross):'').replace(/\{nr\}/g,d.nr||'').replace(/\{name\}/g,F.inhaber||F.name||'').replace(/\{betrag\}/g,eur(calc(d).gross)).replace(/\{faellig\}/g,dDE(due(d)));
 }
 async function sharePdf(d,email,mode){
   try{
@@ -708,7 +719,7 @@ async function settingsSheet(){
 }
 var FF=[['name','Firmenname','text','z. B. Fox Service oder dein Name'],['inhaber','Inhaber','text','Vor- und Nachname'],['str','Straße und Hausnummer','text',''],['plz','PLZ','text',''],['ort','Ort','text',''],
   ['tel','Telefon','tel',''],['email','E-Mail','email',''],['web','Webseite','text','optional'],['stnr','Steuernummer','text','z. B. 61/123/45678'],['ustid','USt-IdNr.','text','falls vorhanden, z. B. DE123456789']];
-var BF=[['kontoinhaber','Kontoinhaber','text','wenn anders als Firmenname'],['iban','IBAN','text','DE..'],['bic','BIC','text','optional'],['bank','Bank','text','z. B. Kreissparkasse Esslingen-Nürtingen']];
+var BF=[['kontoinhaber','Kontoinhaber','text','wenn anders als Firmenname'],['iban','IBAN','text','DE..'],['bic','BIC','text','optional'],['bank','Bank','text','z. B. Kreissparkasse Esslingen-Nürtingen'],['paypal','PayPal.me-Name','text','z. B. maxmuster (von paypal.me/maxmuster)']];
 function formSheet(title,fields,obj,act,extra){
   var h='<h3>'+title+'</h3><div class="srow">';
   fields.forEach(function(f,i){
@@ -739,7 +750,7 @@ function textSheet(){
     '<label class="fl"><span>Angebot gültig (Tage)</span><input type="number" inputmode="numeric" min="0" data-s="gueltig" value="'+s.gueltig+'"></label></div></div>'+
     '<div class="srow"><b>Rechnung</b><label class="fl"><span>Text oben</span><textarea data-s="introRE">'+esc(s.introRE)+'</textarea></label><label class="fl"><span>Text unten</span><textarea data-s="outroRE">'+esc(s.outroRE)+'</textarea></label></div>'+
     '<div class="srow"><b>Angebot</b><label class="fl"><span>Text oben</span><textarea data-s="introAN">'+esc(s.introAN)+'</textarea></label><label class="fl"><span>Text unten</span><textarea data-s="outroAN">'+esc(s.outroAN)+'</textarea></label></div>'+
-    '<div class="srow"><b>E-Mail-Text</b><textarea data-s="mail" style="min-height:120px">'+esc(s.mail)+'</textarea><small>Platzhalter: {beleg} {nr} {betrag} {faellig} {name}</small></div>'+
+    '<div class="srow"><b>E-Mail-Text</b><textarea data-s="mail" style="min-height:120px">'+esc(s.mail)+'</textarea><small>Platzhalter: {beleg} {nr} {betrag} {faellig} {name} {paypal}</small></div>'+
     '<button class="btn pri wide" data-act="text-save">'+ic('check')+'Speichern</button>');
 }
 function logoSheet(){
@@ -937,8 +948,8 @@ document.addEventListener('click',async function(e){
     /* Einstellungen */
     case 'set-firm':formSheet('Firmendaten',FF,D.firm,'firm-save','<p class="hint">Steuernummer oder USt-IdNr. muss auf jeder Rechnung stehen.</p>');break;
     case 'firm-save':readS(D.firm);store();closeSheet();render();toast('Firmendaten gespeichert.');break;
-    case 'set-bank':formSheet('Bankverbindung',BF,D.firm,'bank-save');break;
-    case 'bank-save':readS(D.firm);D.firm.iban=String(D.firm.iban||'').toUpperCase().replace(/\s+/g,'').replace(/(.{4})/g,'$1 ').trim();store();closeSheet();toast('Bankverbindung gespeichert.');break;
+    case 'set-bank':formSheet('Bankverbindung',BF,D.firm,'bank-save','<p class="hint">PayPal: Wenn du einen PayPal.me-Link hast, kommt ein PayPal-QR-Code mit dem Rechnungsbetrag auf die Rechnung. Den Link findest du in der PayPal-App unter Profil › PayPal.me. Achtung: Für geschäftliche Zahlungen berechnet PayPal Gebühren.</p>');break;
+    case 'bank-save':readS(D.firm);D.firm.iban=String(D.firm.iban||'').toUpperCase().replace(/\s+/g,'').replace(/(.{4})/g,'$1 ').trim();D.firm.paypal=ppName(D.firm);store();closeSheet();toast('Bankverbindung gespeichert.');break;
     case 'set-tax':taxSheet();break;
     case 'tax-save':D.set.ku=$('#kuSw').checked;if($('#ustDef'))D.set.ust=+$('#ustDef').value;store();closeSheet();render();toast('Gespeichert.');break;
     case 'set-nr':nrSheet();break;
