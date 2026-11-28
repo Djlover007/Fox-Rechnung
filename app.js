@@ -159,7 +159,7 @@ function renderDocs(){
   var list=D.docs.filter(docMatch).sort(function(a,b){return (b.datum||'').localeCompare(a.datum||'')||(b.nr||'~').localeCompare(a.nr||'~');});
   var sum=0;list.forEach(function(d){if(d.typ!=='AN'||docFilter==='AN')sum+=calc(d).gross;});
   var h='<div class="view"><div class="newrow"><button class="btn pri" data-act="new" data-t="RE">'+ic('plus')+'Neue Rechnung</button><button class="btn" data-act="new" data-t="AN">'+ic('plus')+'Angebot</button></div>'+
-    '<button class="btn sm" data-act="new-alt" style="align-self:flex-start">'+ic('undo')+'Alte Rechnung nachtragen</button>'+
+    '<div class="row"><button class="btn sm" data-act="new-alt">'+ic('undo')+'Alte Rechnung nachtragen</button><button class="btn sm" data-act="imp-start">'+ic('down')+'Importieren</button></div>'+
     '<div class="srch">'+ic('search')+'<input type="search" id="docQ" placeholder="Suchen: Nummer, Kunde, Leistung" value="'+esc(docQ)+'"></div>'+
     '<div class="chips scroll">'+FIL.map(function(f){return '<button class="chip" data-act="filter" data-f="'+f[0]+'" aria-pressed="'+(docFilter===f[0])+'">'+f[1]+'</button>';}).join('')+'</div>';
   h+='<div id="docList">'+docListHtml(list,sum)+'</div></div>';
@@ -785,7 +785,10 @@ function dataSheet(){
     '<button class="btn sm" data-act="exp-share">'+ic('share')+'Liste direkt senden</button></div>'+
     '<div class="srow"><b>Sicherung</b><small>Eine Datei mit allen Kunden, Artikeln, Belegen und Einstellungen. Bewahre sie z. B. in Google Drive auf.</small>'+
     '<div class="g2"><button class="btn sm" data-act="bak-save">'+ic('down')+'Speichern</button><button class="btn sm" data-act="bak-share">'+ic('share')+'Senden</button></div>'+
-    '<button class="btn sm" data-act="bak-load">'+ic('undo')+'Sicherung laden</button></div>');
+    '<button class="btn sm" data-act="bak-load">'+ic('undo')+'Sicherung laden</button></div>'+
+    '<div class="srow"><b>Alte Rechnungen importieren</b><small>Aus einer CSV- oder Excel-Datei, z. B. dem Export aus lexoffice, sevDesk oder deiner eigenen Liste.</small>'+
+    '<button class="btn sm" data-act="imp-start">'+ic('down')+'Datei wählen</button>'+
+    (D.lastImp?'<button class="btn sm" data-act="imp-undo">'+ic('undo')+'Letzten Import rückgängig ('+D.lastImp.n+' Rechnungen)</button>':'')+'</div>');
 }
 function csvFor(y){
   var rows=[['Belegnummer','Belegart','Datum','Leistungsdatum','Kunde','Kundennr.','Netto','USt.','Brutto','Status','Fällig am','Bezahlt am','Bezug']];

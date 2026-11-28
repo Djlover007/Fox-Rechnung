@@ -24,7 +24,7 @@ jobs:
           java-version: 17
       - name: Web-Dateien vorbereiten
         run: |
-          mkdir -p www && cp index.html www/index.html && cp jspdf.js www/jspdf.js && cp qrcode.js www/qrcode.js && cp app.js www/app.js
+          mkdir -p www && cp index.html www/index.html && cp jspdf.js www/jspdf.js && cp qrcode.js www/qrcode.js && cp app.js www/app.js && cp import.js www/import.js && cp xlsx.js www/xlsx.js
           sed -i "s#__REPO__#${{ github.repository }}#" www/app.js
       - run: npm install
       - run: npx cap add android
