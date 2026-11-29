@@ -204,6 +204,14 @@ input[type=date],input[type=email],input[type=tel],input[type=number],input[type
 #lockScr small{color:var(--muted);margin-bottom:14px}
 html.desk body{max-width:760px;margin:0 auto;box-shadow:0 0 0 1px var(--line)}
 html.desk .bnav,html.desk .sheet{max-width:760px;margin-left:auto;margin-right:auto}
+#dropOv{position:fixed;inset:0;z-index:90;background:rgba(245,124,31,.16);backdrop-filter:blur(2px);display:flex;align-items:center;justify-content:center;pointer-events:none;border:4px dashed var(--accent);border-radius:18px;margin:8px}
+#dropOv[hidden]{display:none}
+#dropOv>div{background:var(--surface);border-radius:22px;padding:24px 28px;display:flex;flex-direction:column;align-items:center;gap:6px;box-shadow:0 10px 40px rgba(0,0,0,.18);max-width:340px;text-align:center}
+#dropOv svg{width:64px;height:64px}
+#dropOv b{font:800 22px/1.2 var(--font-display)}
+#dropOv small{color:var(--muted)}
+.deskonly{display:none}
+html.desk .deskonly{display:block}
 .logoimg{max-width:220px;max-height:90px;background:#fff;border-radius:10px;padding:6px}
 </style>
 </head>
@@ -274,5 +282,6 @@ html.desk .bnav,html.desk .sheet{max-width:760px;margin-left:auto;margin-right:a
 <script src="bank.js"></script>
 <script src="erechnung.js"></script>
 <script src="sync.js"></script>
+<script src="drop.js"></script>
 </body>
 </html>

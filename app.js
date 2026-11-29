@@ -168,6 +168,7 @@ function renderDocs(){
   var sum=0;list.forEach(function(d){if(d.typ!=='AN'||docFilter==='AN')sum+=calc(d).pay;});
   var h='<div class="view"><div class="newrow"><button class="btn pri" data-act="new" data-t="RE">'+ic('plus')+'Neue Rechnung</button><button class="btn" data-act="new" data-t="AN">'+ic('plus')+'Angebot</button></div>'+
     '<div class="row"><button class="btn sm" data-act="ocr-start">'+ic('eye')+'PDF einlesen</button><button class="btn sm" data-act="new-alt">'+ic('undo')+'Nachtragen</button><button class="btn sm" data-act="imp-start">'+ic('down')+'Importieren</button><button class="btn sm" data-act="bk-start">'+ic('check')+'Kontoauszug abgleichen</button></div>'+
+    '<p class="hint deskonly">Tipp: PDF-Rechnungen einfach ins Fenster ziehen (z. B. Gmail-Anhang erst auf den Desktop ziehen, dann hierher).</p>'+
     '<div class="srch">'+ic('search')+'<input type="search" id="docQ" placeholder="Suchen: Nummer, Kunde, Leistung" value="'+esc(docQ)+'"></div>'+
     '<div class="chips scroll">'+FIL.map(function(f){return '<button class="chip" data-act="filter" data-f="'+f[0]+'" aria-pressed="'+(docFilter===f[0])+'">'+f[1]+'</button>';}).join('')+'</div>';
   h+='<div id="docList">'+docListHtml(list,sum)+'</div></div>';
