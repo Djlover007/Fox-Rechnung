@@ -74,6 +74,11 @@ function nextNr(typ,date){
   while(used[fmtNr(typ,year,n)])n++;
   return {nr:fmtNr(typ,year,n),key:key,n:n};
 }
+function lastNrInfo(d){
+  if(d.alt||!d.nr)return null;
+  var key=seqKey(d.typ,d.datum),n=D.seq[key]||0;
+  return n>0&&d.nr===fmtNr(d.typ==='AN'?'AN':'RE',key.slice(-4),n)?{key:key,n:n}:null;
+}
 function peekNr(typ){return nextNr(typ,today()).nr;}
 function docName(d){if(d.typ==='RE'&&d.abschlag)return 'Abschlagsrechnung';if(d.typ==='RE'&&d.abz&&d.abz.length)return 'Schlussrechnung';return d.typ==='ST'?'Stornorechnung':TYP[d.typ];}
 function yearOf(d){return String(d.datum||'').slice(0,4);}
@@ -496,8 +501,8 @@ function renderShow(){
   d.pos.forEach(function(p){h+='<div class="kpi"><span><b>'+esc(p.t)+'</b><br><small class="hint">'+nf(p.m)+' '+esc(p.e||'')+' × '+eur(cents(p.p))+(c.ku?'':' · '+(+p.u||0)+' %')+'</small></span><b>'+eur(lineC(p))+'</b></div>';});
   h+='<div class="sum" style="margin-top:6px">'+sumHtml(d)+'</div></div>';
   if(d.typ==='AN')h+='<button class="lnk" data-act="ddel">Angebot löschen</button>';
-  else if(d.alt)h+='<p class="hint" style="text-align:center">Nachgetragen – zählt im Umsatz und in der Liste für den Steuerberater.</p>';
-  else h+='<p class="hint" style="text-align:center">Fertige Rechnungen lassen sich nicht löschen oder ändern (Aufbewahrungspflicht 8 Jahre).</p>';
+  else{if(d.alt)h+='<p class="hint" style="text-align:center">Nachgetragen – zählt im Umsatz und in der Liste für den Steuerberater.</p>';
+    h+='<button class="lnk" data-act="fdel">'+docName(d)+' löschen</button>';}
   $('#main').innerHTML=h+'</div>';
 }
 function cloneDoc(src,typ){
@@ -980,6 +985,21 @@ document.addEventListener('click',async function(e){
     case 'finish':store();finishSheet();break;
     case 'finish-go':finishDoc();break;
     case 'ddel':if(d&&(d.status==='entwurf'||d.typ==='AN')){openSheet('<h3>'+(d.status==='entwurf'?'Entwurf':'Angebot')+' löschen?</h3><button class="btn pri wide" data-act="ddel-go" style="background:var(--bad);color:#fff">Löschen</button><button class="btn wide" data-act="close">Abbrechen</button>');}break;
+    case 'fdel':if(d&&d.status!=='entwurf'){var ln=lastNrInfo(d),sentish=!d.alt&&(d.mahn&&d.mahn.length||d.status==='bezahlt');
+      openSheet('<h3>'+esc(docName(d)+' '+d.nr)+' löschen?</h3>'+
+        (d.alt?'<div class="srow"><small style="color:var(--fg)">Die nachgetragene Rechnung wird aus der App entfernt. Ein angehängtes Original-PDF bleibt im Download-Ordner.</small></div>':
+        '<div class="note bad"><b>Wichtig:</b> Rechnungen, die schon beim Kunden sind, musst du 8 Jahre aufbewahren und darfst sie nicht einfach löschen – dafür gibt es <b>Stornieren</b>. Löschen ist für Test- oder Fehlrechnungen gedacht, die noch nicht verschickt wurden.'+(sentish?'<br>Diese Rechnung ist bezahlt oder wurde schon gemahnt.':'')+'</div>')+
+        (ln?'<label class="srow line" style="gap:10px"><div style="flex:1"><b>Nummer '+esc(d.nr)+' wieder freigeben</b><br><small>Die nächste Rechnung bekommt dann wieder diese Nummer – so bleiben die Nummern lückenlos.</small></div><input type="checkbox" class="sw" id="fdelNr" checked></label>':
+          (!d.alt&&d.typ!=='AN'?'<p class="hint">Es ist nicht die letzte Nummer – dadurch entsteht eine Lücke in den Rechnungsnummern. Notier dir am besten, warum.</p>':''))+
+        '<button class="btn pri wide" data-act="fdel-go" style="background:var(--bad);color:#fff">'+ic('trash')+'Endgültig löschen</button>'+
+        (d.typ==='RE'&&!d.alt&&(d.status==='offen'||d.status==='bezahlt')?'<button class="btn wide" data-act="storno">'+ic('x')+'Lieber stornieren</button>':'')+
+        '<button class="btn wide" data-act="close">Abbrechen</button>');}break;
+    case 'fdel-go':if(d){var free=$('#fdelNr')&&$('#fdelNr').checked,info=lastNrInfo(d);
+      if(d.typ==='ST'&&d.ref){var o=D.docs.filter(function(x){return x.nr===d.ref&&x.status==='storniert';})[0];if(o){o.status=o.bezahltAm?'bezahlt':'offen';delete o.stornoNr;}}
+      D.docs.forEach(function(x){if(x.typ==='ST'&&x.ref===d.nr&&d.stornoNr===x.nr){x.refGeloescht=true;}});
+      if(free&&info)D.seq[info.key]=info.n-1;
+      var nr=d.nr;D.docs.splice(D.docs.indexOf(d),1);store();closeSheet();cur=null;back=[];go('docs');
+      toast(nr+' gelöscht.'+(free&&info?' Die Nummer wird wieder vergeben.':''),5000);}break;
     case 'ddel-go':if(d){D.docs.splice(D.docs.indexOf(d),1);store();closeSheet();cur=null;back=[];go('docs');toast('Gelöscht.');}break;
     /* Fertiger Beleg */
     case 'pdf':if(d)openPdf(d);break;
