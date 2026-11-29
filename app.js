@@ -191,7 +191,7 @@ function renderKunden(){
   });
   $('#main').innerHTML=h+'</div></div>';
 }
-var KF=[['firma','Firma','text','z. B. Müller GmbH (leer bei Privatperson)'],['name','Name / Ansprechpartner','text','Vor- und Nachname'],['str','Straße und Hausnummer','text',''],['plz','PLZ','text',''],['ort','Ort','text',''],['land','Land','text','Deutschland'],['email','E-Mail','email','für den Versand der Rechnung'],['tel','Telefon','tel',''],['ustid','USt-IdNr. des Kunden','text','nur bei Firmen im EU-Ausland nötig'],['notiz','Notiz','text','nur für dich']];
+var KF=[['firma','Firma','text','z. B. Müller GmbH (leer bei Privatperson)'],['name','Name / Ansprechpartner','text','Vor- und Nachname'],['str','Straße und Hausnummer','text',''],['plz','PLZ','text',''],['ort','Ort','text',''],['land','Land','text','Deutschland'],['email','E-Mail','email','für den Versand der Rechnung'],['tel','Telefon','tel',''],['ustid','USt-IdNr. des Kunden','text','nur bei Firmen im EU-Ausland nötig'],['leitweg','Leitweg-ID','text','nur bei Behörden (für E-Rechnung)'],['notiz','Notiz','text','nur für dich']];
 function field(f,val,attr){
   return '<label class="fl"><span>'+f[1]+'</span><input type="'+f[2]+'" '+attr+'="'+f[0]+'" value="'+esc(val==null?'':val)+'" placeholder="'+esc(f[3]||'')+'"'+(f[2]==='email'?' autocapitalize="off"':'')+'></label>';
 }

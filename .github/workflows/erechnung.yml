@@ -1,0 +1,49 @@
+name: E-Rechnung prüfen (KoSIT)
+on:
+  workflow_dispatch:
+  push:
+    paths: ['erechnung.js', 'tests/xr-test.js', '.github/workflows/erechnung.yml']
+jobs:
+  pruefen:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - name: Beispiel-E-Rechnungen erzeugen
+        run: node tests/xr-test.js
+      - name: KoSIT-Validator und XRechnung-Konfiguration laden
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          mkdir -p kosit/val kosit/conf
+          gh release download -R itplr-kosit/validator --pattern '*.zip' -D kosit/val
+          gh release download -R itplr-kosit/validator-configuration-xrechnung --pattern '*.zip' -D kosit/conf
+          (cd kosit/val && for z in *.zip; do unzip -oq "$z"; done)
+          (cd kosit/conf && for z in *.zip; do unzip -oq "$z"; done)
+          ls -R kosit | head -40
+      - name: Prüfen
+        run: |
+          JAR=$(find kosit/val -name '*standalone*.jar' | head -1)
+          SC=$(find kosit/conf -name 'scenarios.xml' | head -1)
+          echo "Validator: $JAR  Szenarien: $SC"
+          mkdir -p report
+          java -jar "$JAR" -s "$SC" -r "$(dirname "$SC")" -o report tests/out/*.xml | tee report/log.txt || true
+          echo "==== Ergebnis je Datei ===="
+          FAIL=0
+          for f in report/*-report.xml; do
+            n=$(basename "$f")
+            if grep -q 'accept-recommendation>reject\|<rep:assessment><rep:reject' "$f"; then echo "ABGELEHNT: $n"; FAIL=1; else echo "OK: $n"; fi
+            grep -o '<svrl:failed-assert[^>]*flag="\(fatal\|error\)"[^>]*>[^§]\{0,0\}' "$f" | head -0
+            python3 - "$f" <<'PY'
+          import sys,re
+          t=open(sys.argv[1],encoding='utf-8').read()
+          for m in re.finditer(r'<rep:message[^>]*level="(error|warning)"[^>]*code="([^"]*)"[^>]*>(.*?)</rep:message>',t,re.S):
+              print('   ',m.group(1).upper(),m.group(2),re.sub(r'\s+',' ',m.group(3))[:300])
+          PY
+          done
+          exit $FAIL
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: kosit-berichte, path: report }
