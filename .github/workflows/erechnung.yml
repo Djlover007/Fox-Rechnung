@@ -25,15 +25,16 @@ jobs:
           ls -R kosit | head -40
       - name: Prüfen
         run: |
-          find kosit/val -name '*.jar' | head
-          JAR=$(find kosit/val -name '*standalone*.jar' | head -1)
-          [ -z "$JAR" ] && JAR=$(find kosit/val -name '*.jar' ! -iname '*sources*' ! -iname '*javadoc*' -printf '%s %p\n' | sort -n | tail -1 | cut -d' ' -f2)
+          JAR=$(ls kosit/val/validator-*.jar 2>/dev/null | grep -v -i 'sources\|javadoc' | head -1)
+          [ -z "$JAR" ] && JAR=$(find kosit/val -name '*standalone*.jar' | head -1)
           SC=$(find kosit/conf -name 'scenarios.xml' | head -1)
           echo "Validator: $JAR  Szenarien: $SC"
           mkdir -p report
           java -jar "$JAR" -s "$SC" -r "$(dirname "$SC")" -o report tests/out/*.xml | tee report/log.txt || true
           echo "==== Ergebnis je Datei ===="
           FAIL=0
+          shopt -s nullglob
+          R=(report/*-report.xml); [ ${#R[@]} -eq 0 ] && { echo 'Keine Berichte erzeugt'; exit 1; }
           for f in report/*-report.xml; do
             n=$(basename "$f")
             if grep -q 'accept-recommendation>reject\|<rep:assessment><rep:reject' "$f"; then echo "ABGELEHNT: $n"; FAIL=1; else echo "OK: $n"; fi
