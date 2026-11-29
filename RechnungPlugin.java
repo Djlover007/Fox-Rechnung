@@ -20,13 +20,23 @@ import android.os.Environment;
 import android.provider.MediaStore;
 import android.util.Base64;
 
+import androidx.biometric.BiometricManager;
+import androidx.biometric.BiometricPrompt;
+import androidx.core.content.ContextCompat;
 import androidx.core.content.FileProvider;
+import androidx.fragment.app.FragmentActivity;
 
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
+import com.getcapacitor.PermissionState;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import com.getcapacitor.annotation.Permission;
+import com.getcapacitor.annotation.PermissionCallback;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
 
 import com.getcapacitor.JSArray;
 
@@ -45,7 +55,9 @@ import java.io.FileOutputStream;
 import java.io.OutputStream;
 
 // Fox Rechnung: PDFs und Exporte speichern, teilen (z. B. per E-Mail) und oeffnen.
-@CapacitorPlugin(name = "Rechnung")
+@CapacitorPlugin(name = "Rechnung", permissions = {
+        @Permission(strings = {"android.permission.POST_NOTIFICATIONS"}, alias = "notifications")
+})
 public class RechnungPlugin extends Plugin {
 
     private static final String FOLDER = "Fox Rechnung";
@@ -371,6 +383,110 @@ public class RechnungPlugin extends Plugin {
                 }
             }
         }).start();
+    }
+
+    // ---------- App-Sperre: Fingerabdruck / Gesicht / Displaysperre ----------
+    @PluginMethod
+    public void auth(PluginCall call) {
+        final String title = call.getString("title", "Fox Rechnung entsperren");
+        getActivity().runOnUiThread(() -> {
+            try {
+                int kinds = Build.VERSION.SDK_INT >= 30
+                        ? (BiometricManager.Authenticators.BIOMETRIC_WEAK | BiometricManager.Authenticators.DEVICE_CREDENTIAL)
+                        : BiometricManager.Authenticators.BIOMETRIC_WEAK;
+                android.app.KeyguardManager km = (android.app.KeyguardManager) getContext().getSystemService(Context.KEYGUARD_SERVICE);
+                boolean secure = km != null && km.isDeviceSecure();
+                int can = BiometricManager.from(getContext()).canAuthenticate(kinds);
+                if (!secure && can != BiometricManager.BIOMETRIC_SUCCESS) {
+                    JSObject r = new JSObject();
+                    r.put("ok", false);
+                    r.put("unavailable", true);
+                    call.resolve(r);
+                    return;
+                }
+                BiometricPrompt.PromptInfo.Builder b = new BiometricPrompt.PromptInfo.Builder()
+                        .setTitle(title)
+                        .setSubtitle("Fingerabdruck, Gesicht oder Displaysperre");
+                if (Build.VERSION.SDK_INT >= 30) {
+                    b.setAllowedAuthenticators(kinds);
+                } else {
+                    b.setDeviceCredentialAllowed(true);
+                }
+                final boolean[] done = {false};
+                BiometricPrompt p = new BiometricPrompt((FragmentActivity) getActivity(),
+                        ContextCompat.getMainExecutor(getContext()),
+                        new BiometricPrompt.AuthenticationCallback() {
+                            @Override
+                            public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult result) {
+                                if (done[0]) {
+                                    return;
+                                }
+                                done[0] = true;
+                                JSObject r = new JSObject();
+                                r.put("ok", true);
+                                call.resolve(r);
+                            }
+
+                            @Override
+                            public void onAuthenticationError(int code, CharSequence msg) {
+                                if (done[0]) {
+                                    return;
+                                }
+                                done[0] = true;
+                                JSObject r = new JSObject();
+                                r.put("ok", false);
+                                r.put("msg", msg == null ? "" : msg.toString());
+                                if (code == BiometricPrompt.ERROR_NO_DEVICE_CREDENTIAL || code == BiometricPrompt.ERROR_NO_BIOMETRICS || code == BiometricPrompt.ERROR_HW_NOT_PRESENT) {
+                                    r.put("unavailable", true);
+                                }
+                                call.resolve(r);
+                            }
+                        });
+                p.authenticate(b.build());
+            } catch (Exception e) {
+                call.reject(e.getMessage() == null ? "Entsperren fehlgeschlagen" : e.getMessage());
+            }
+        });
+    }
+
+    // ---------- Erinnerungen ----------
+    @PluginMethod
+    public void schedule(PluginCall call) {
+        try {
+            com.getcapacitor.JSArray items = call.getArray("items", new com.getcapacitor.JSArray());
+            JSONArray clean = new JSONArray();
+            for (int i = 0; i < items.length() && i < 60; i++) {
+                JSONObject o = items.getJSONObject(i);
+                JSONObject c = new JSONObject();
+                c.put("id", o.optInt("id"));
+                c.put("at", o.optLong("at"));
+                c.put("title", o.optString("title"));
+                c.put("text", o.optString("text"));
+                clean.put(c);
+            }
+            ReminderReceiver.replace(getContext(), clean);
+            call.resolve();
+        } catch (Exception e) {
+            call.reject(e.getMessage() == null ? "Planen fehlgeschlagen" : e.getMessage());
+        }
+    }
+
+    @PluginMethod
+    public void notifPermission(PluginCall call) {
+        if (Build.VERSION.SDK_INT < 33 || getPermissionState("notifications") == PermissionState.GRANTED) {
+            JSObject r = new JSObject();
+            r.put("granted", true);
+            call.resolve(r);
+            return;
+        }
+        requestPermissionForAlias("notifications", call, "notifCallback");
+    }
+
+    @PermissionCallback
+    private void notifCallback(PluginCall call) {
+        JSObject r = new JSObject();
+        r.put("granted", getPermissionState("notifications") == PermissionState.GRANTED);
+        call.resolve(r);
     }
 
     // Vorschau in der App: Android zeichnet jede PDF-Seite als Bild (weisser Hintergrund).

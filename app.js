@@ -36,7 +36,7 @@ var DEF={ku:true,ziel:14,gueltig:30,preRE:'RE-',preAN:'AN-',ust:19,giro:true,aut
 var D=load('fr-data',null)||{};
 D.firm=D.firm||{};D.kunden=D.kunden||[];D.artikel=D.artikel||[];D.docs=D.docs||[];D.seq=D.seq||{};
 D.set=Object.assign({},DEF,D.set||{});
-function store(){try{localStorage.setItem('fr-data',JSON.stringify(D));return true;}catch(e){toast('Speicher voll! Logo verkleinern oder über Einstellungen › Daten eine Sicherung machen.',7000);return false;}}
+function store(){try{localStorage.setItem('fr-data',JSON.stringify(D));if(window.afterStore)afterStore();return true;}catch(e){toast('Speicher voll! Logo verkleinern oder über Einstellungen › Daten eine Sicherung machen.',7000);return false;}}
 var TYP={RE:'Rechnung',AN:'Angebot',ST:'Stornorechnung'};
 var STL={entwurf:['Entwurf',''],offen:['Offen','blue'],ueber:['Überfällig','bad'],bezahlt:['Bezahlt','good'],storniert:['Storniert',''],storno:['Storno',''],angenommen:['Angenommen','good'],abgelehnt:['Abgelehnt','bad'],abgelaufen:['Abgelaufen','']};
 function getDoc(id){for(var i=0;i<D.docs.length;i++)if(D.docs[i].id===id)return D.docs[i];return null;}
@@ -457,8 +457,9 @@ function renderShow(){
     if(d.status==='offen')h+='<button class="btn" data-act="anno">'+ic('x')+'Abgelehnt</button>';
     else h+='<button class="btn" data-act="anopen">'+ic('undo')+'Wieder offen</button>';
   }
-  h+='<button class="btn" data-act="dup">'+ic('copy')+'Kopieren</button></div>';
+  h+=(window.extraActs?extraActs(d):'')+'<button class="btn" data-act="dup">'+ic('copy')+'Kopieren</button></div>';
   }
+  if(window.extraShow)h+=extraShow(d);
   h+='<div class="box"><p class="lbl" style="margin:0">Positionen</p>';
   d.pos.forEach(function(p){h+='<div class="kpi"><span><b>'+esc(p.t)+'</b><br><small class="hint">'+nf(p.m)+' '+esc(p.e||'')+' × '+eur(cents(p.p))+(c.ku?'':' · '+(+p.u||0)+' %')+'</small></span><b>'+eur(lineC(p))+'</b></div>';});
   h+='<div class="sum" style="margin-top:6px">'+sumHtml(d)+'</div></div>';
@@ -502,8 +503,8 @@ function drawQR(p,data,x,y,size){
 function makePdf(d,mode){
   var P=new window.jspdf.jsPDF({unit:'mm',format:'a4',compress:true});
   var F=d.status==='entwurf'?D.firm:Object.assign({},d.f||D.firm),k=kOf(d)||{},c=calc(d),ku=c.ku,L=25,RX=190,y;
-  var rem=mode==='erinnerung';
-  P.setProperties({title:(rem?'Zahlungserinnerung ':docName(d)+' ')+(d.nr||'Entwurf'),author:F.name||'',creator:'Fox Rechnung'});
+  var rem=!!MT[mode];
+  P.setProperties({title:(rem?MT[mode]+' ':docName(d)+' ')+(d.nr||'Entwurf'),author:F.name||'',creator:'Fox Rechnung'});
   function T(t,x,yy,o){P.text(String(t==null?'':t),x,yy,o);}
   function font(sz,st,col){P.setFontSize(sz);P.setFont('helvetica',st||'normal');var cc=col||[23,19,15];P.setTextColor(cc[0],cc[1],cc[2]);}
   var GR=[110,104,96];
@@ -533,7 +534,7 @@ function makePdf(d,mode){
   y=57;info.forEach(function(r){font(9,'normal',GR);T(r[0],128,y);font(9,'normal');T(r[1],RX,y,{align:'right'});y+=5;});
   /* Titel */
   y=103;font(17,'bold');
-  T(rem?'Zahlungserinnerung':(docName(d)+(d.nr?' '+d.nr:'')),L,y);
+  T(rem?MT[mode]:(docName(d)+(d.nr?' '+d.nr:'')),L,y);
   if(d.status==='entwurf'){P.saveGraphicsState&&P.saveGraphicsState();font(60,'bold',[236,232,226]);T('ENTWURF',105,190,{align:'center',angle:30});if(P.restoreGraphicsState)P.restoreGraphicsState();}
   y+=8;
   if(d.betreff&&!rem){font(10.5,'bold');T(d.betreff,L,y);y+=7;}
@@ -542,11 +543,27 @@ function makePdf(d,mode){
   var pages=1;
   function newPage(){P.addPage();pages++;y=22;}
   if(rem){
-    var c2=calc(d);
+    var c2=calc(d),fee=mahnFee(mode),frist=dDE(addDays(today(),+D.set.mahnFrist||7)),total=c2.gross+fee;
+    var prev=(d.mahn||[]).filter(function(m){return m.s!==mode;}).map(function(m){return MT[m.s]+' vom '+dDE(m.datum);});
     para('Guten Tag,');
-    para('sicher ist es Ihrer Aufmerksamkeit entgangen: Unsere Rechnung '+d.nr+' vom '+dDE(d.datum)+' über '+eur(c2.gross)+' war am '+dDE(due(d))+' fällig und ist bei uns noch nicht eingegangen.');
-    para('Bitte überweisen Sie den offenen Betrag bis zum '+dDE(addDays(today(),7))+' auf das unten genannte Konto. Sollten Sie die Zahlung inzwischen veranlasst haben, betrachten Sie dieses Schreiben bitte als gegenstandslos.');
-    y+=2;payBlock(c2.gross,'Rechnung '+d.nr);
+    if(mode==='erinnerung'){
+      para('sicher ist es Ihrer Aufmerksamkeit entgangen: Unsere Rechnung '+d.nr+' vom '+dDE(d.datum)+' über '+eur(c2.gross)+' war am '+dDE(due(d))+' fällig und ist bei uns noch nicht eingegangen.');
+      para('Bitte überweisen Sie den offenen Betrag bis zum '+frist+' auf das unten genannte Konto. Sollten Sie die Zahlung inzwischen veranlasst haben, betrachten Sie dieses Schreiben bitte als gegenstandslos.');
+    }else if(mode==='mahnung1'){
+      para('leider konnten wir bis heute keinen Zahlungseingang für unsere Rechnung '+d.nr+' vom '+dDE(d.datum)+' feststellen'+(prev.length?' – auch nicht nach unserer '+prev.join(' und ')+'.':'.'));
+      para('Wir bitten Sie, den offenen Betrag'+(fee?' zuzüglich Mahngebühr':'')+' bis spätestens '+frist+' auf das unten genannte Konto zu überweisen.');
+    }else{
+      para('trotz '+(prev.length?'unserer '+prev.join(' und '):'unserer bisherigen Schreiben')+' ist die Rechnung '+d.nr+' vom '+dDE(d.datum)+' noch immer nicht bezahlt.');
+      para('Dies ist unsere letzte Mahnung. Bitte überweisen Sie den Gesamtbetrag bis spätestens '+frist+'. Geht die Zahlung bis dahin nicht ein, werden wir ohne weitere Ankündigung weitere Schritte einleiten, zum Beispiel ein gerichtliches Mahnverfahren.');
+    }
+    /* Betragsaufstellung */
+    y+=1;var sx=110;
+    font(10,'normal');T('Rechnungsbetrag ('+d.nr+')',sx,y);T(eur(c2.gross),RX,y,{align:'right'});y+=5.5;
+    if(fee){T('Mahngebühr',sx,y);T(eur(fee),RX,y,{align:'right'});y+=5.5;}
+    P.setDrawColor(23,19,15);P.setLineWidth(0.35);P.line(sx,y-3.4,RX,y-3.4);P.setLineWidth(0.2);
+    font(11,'bold');T('Offener Betrag',sx,y+1.5);T(eur(total),RX,y+1.5,{align:'right'});y+=11;
+    payBlock(total,(mode==='erinnerung'?'Rechnung ':'Mahnung ')+d.nr);
+    para('Sollten Sie die Zahlung inzwischen veranlasst haben, betrachten Sie dieses Schreiben bitte als gegenstandslos.',GR);
     para('Mit freundlichen Grüßen');para(F.inhaber||F.name||'');
   }else{
     para(d.intro);
@@ -618,12 +635,15 @@ function makePdf(d,mode){
   }
   return P;
 }
+var MT={erinnerung:'Zahlungserinnerung',mahnung1:'1. Mahnung',mahnung2:'2. Mahnung'};
+var MF={erinnerung:'Erinnerung',mahnung1:'Mahnung 1',mahnung2:'Mahnung 2'};
+function mahnFee(mode){return mode==='mahnung2'?cents(D.set.mahnFee2||0):mode==='mahnung1'?cents(D.set.mahnFee1||0):0;}
 function pdfB64(P){return P.output('datauristring').split(',')[1];}
 var R=plug('Rechnung');
 function webDownload(b64,name,mime){var a=document.createElement('a');a.href='data:'+mime+';base64,'+b64;a.download=name;document.body.appendChild(a);a.click();a.remove();}
 async function savePdf(d,quiet,mode){
   try{
-    var P=makePdf(d,mode),name=fileName(d,mode==='erinnerung'?'Erinnerung':''),b=pdfB64(P);
+    var P=makePdf(d,mode),name=fileName(d,MF[mode]||''),b=pdfB64(P);
     if(R){var r=await R.saveFile({data:b,name:name,mime:'application/pdf',folder:yearOf(d)});toast('Gespeichert: '+(r.path||name),4500);}
     else webDownload(b,name,'application/pdf');
   }catch(e){toast('PDF speichern fehlgeschlagen: '+errText(e).slice(0,150),6000);}
@@ -647,8 +667,8 @@ async function shareOrig(d){
 }
 async function openPdf(d,mode){
   var P,name,b64;
-  try{P=makePdf(d,mode);name=fileName(d,mode==='erinnerung'?'Erinnerung':'');b64=pdfB64(P);}catch(e){toast('PDF konnte nicht erstellt werden: '+errText(e).slice(0,150),6000);return;}
-  openB64(b64,name,mode==='erinnerung'?'Zahlungserinnerung':(d.nr||'Vorschau'),{d:d,mode:mode});
+  try{P=makePdf(d,mode);name=fileName(d,MF[mode]||'');b64=pdfB64(P);}catch(e){toast('PDF konnte nicht erstellt werden: '+errText(e).slice(0,150),6000);return;}
+  openB64(b64,name,MT[mode]||(d.nr||'Vorschau'),{d:d,mode:mode});
 }
 async function openB64(b64,name,title,o){
   pv={d:o.d,mode:o.mode,orig:!!o.orig,b64:b64,name:name};
@@ -678,13 +698,13 @@ async function pvExternal(){
 }
 function mailText(d,mode){
   var F=d.f||D.firm;
-  return String(D.set.mail||DEF.mail).replace(/\{beleg\}/g,mode==='erinnerung'?'unsere Zahlungserinnerung zur Rechnung':(d.typ==='AN'?'unser Angebot':d.typ==='ST'?'die Stornorechnung':'die Rechnung'))
+  return String(D.set.mail||DEF.mail).replace(/\{beleg\}/g,MT[mode]?'unsere '+MT[mode]+' zur Rechnung':(d.typ==='AN'?'unser Angebot':d.typ==='ST'?'die Stornorechnung':'die Rechnung'))
     .replace(/\{paypal\}/g,ppName(F)?ppLink(F,calc(d).gross):'').replace(/\{nr\}/g,d.nr||'').replace(/\{name\}/g,F.inhaber||F.name||'').replace(/\{betrag\}/g,eur(calc(d).gross)).replace(/\{faellig\}/g,dDE(due(d)));
 }
 async function sharePdf(d,email,mode){
   try{
-    var P=makePdf(d,mode),name=fileName(d,mode==='erinnerung'?'Erinnerung':''),k=kOf(d)||{},F=d.f||D.firm;
-    var subj=(mode==='erinnerung'?'Zahlungserinnerung zur Rechnung ':docName(d)+' ')+(d.nr||'')+(F.name?' – '+F.name:'');
+    var P=makePdf(d,mode),name=fileName(d,MF[mode]||''),k=kOf(d)||{},F=d.f||D.firm;
+    var subj=(MT[mode]?MT[mode]+' zur Rechnung ':docName(d)+' ')+(d.nr||'')+(F.name?' – '+F.name:'');
     if(R){
       if(email&&!k.email)toast('Beim Kunden ist keine E-Mail gespeichert – trag sie in der Mail-App ein.',4500);
       await R.share({data:pdfB64(P),name:name,mime:'application/pdf',subject:subj,text:mailText(d,mode),email:email?(k.email||''):'',title:email?'E-Mail-App wählen':'Senden mit'});
@@ -713,6 +733,7 @@ async function settingsSheet(){
     sRow('set-data','Daten: Sicherung und Export','Für den Steuerberater, Handywechsel oder zur Sicherheit')+
     (isNative()?sRow('upd','App-Update',(appVer?'Version '+appVer.code+' · ':'')+'Tippen zum Prüfen'+(upd?' · Neu: '+upd.ver:''))+
     '<div class="srow line"><div><b>Updates automatisch suchen</b><br><small>Die Installation bestätigst du selbst</small></div><input type="checkbox" class="sw" id="sw-autoUpd"'+(D.set.autoUpd?' checked':'')+' aria-label="Updates automatisch suchen"></div>':'')+
+    (window.extraSettings?extraSettings():'')+
     '<div class="srow"><b>Gut zu wissen</b><small>Alle Daten bleiben nur auf deinem Handy. Mach ab und zu eine Sicherung – wird die App gelöscht, sind sonst auch die Daten weg. Rechnungen musst du 8 Jahre aufbewahren; die PDFs liegen dafür unter Download › Fox Rechnung.</small></div>'+
     '<p class="hint" style="text-align:center">Fox Rechnung · Design by <b style="color:var(--accent)">Mr.Fox</b></p>');
   ['giro','autoPdf','autoUpd'].forEach(function(k){var el=$('#sw-'+k);if(el)el.addEventListener('change',function(e){D.set[k]=e.target.checked;store();});});
@@ -931,7 +952,7 @@ document.addEventListener('click',async function(e){
     case 'origshare':if(d)shareOrig(d);break;
     case 'altedit':if(d&&d.alt){d.status='entwurf';d.kuAlt=d.ku;store();go('edit',d.id);}break;
     case 'unpaid':if(d){d.status='offen';delete d.bezahltAm;store();renderShow();}break;
-    case 'remind':if(d)openSheet('<h3>Zahlungserinnerung</h3><p class="hint">Freundliches Schreiben mit Betrag, neuer Frist (7 Tage) und GiroCode.</p><div class="acts"><button class="btn" data-act="rem-pdf">'+ic('eye')+'Ansehen</button><button class="btn" data-act="rem-mail">'+ic('mail')+'Per E-Mail</button><button class="btn" data-act="rem-share">'+ic('share')+'Teilen</button><button class="btn" data-act="rem-save">'+ic('down')+'Speichern</button></div>');break;
+    case 'remind':if(d&&window.remindSheet){remindSheet(d);break;}if(d)openSheet('<h3>Zahlungserinnerung</h3><p class="hint">Freundliches Schreiben mit Betrag, neuer Frist (7 Tage) und GiroCode.</p><div class="acts"><button class="btn" data-act="rem-pdf">'+ic('eye')+'Ansehen</button><button class="btn" data-act="rem-mail">'+ic('mail')+'Per E-Mail</button><button class="btn" data-act="rem-share">'+ic('share')+'Teilen</button><button class="btn" data-act="rem-save">'+ic('down')+'Speichern</button></div>');break;
     case 'rem-pdf':if(d){closeSheet();openPdf(d,'erinnerung');}break;
     case 'rem-mail':if(d){d.erinnert=today();store();sharePdf(d,true,'erinnerung');}break;
     case 'rem-share':if(d){d.erinnert=today();store();sharePdf(d,false,'erinnerung');}break;

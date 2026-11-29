@@ -23,7 +23,7 @@ const pkg = (fs.readFileSync(generated, 'utf8').match(/^\s*package\s+([\w.]+)\s*
 if (!pkg) fail('Paketname nicht lesbar');
 console.log('Android-Paket: ' + pkg);
 
-for (const f of ['MainActivity.java', 'RechnungPlugin.java', 'UpdatePlugin.java']) {
+for (const f of ['MainActivity.java', 'RechnungPlugin.java', 'ReminderReceiver.java', 'UpdatePlugin.java']) {
   const src = fs.readFileSync(f, 'utf8').replace(/^\s*package\s+[\w.]+\s*;/m, 'package ' + pkg + ';');
   fs.writeFileSync(path.join(dir, f), src);
   console.log('kopiert: ' + f);
@@ -50,6 +50,19 @@ if (!xml.includes('<queries>')) {
 // Fox Rechnung nur einmal offen; geteilte PDFs (z. B. aus Gmail) kommen in dieselbe App
 xml = xml.replace(/(<activity[^>]*?android:name="\.MainActivity"[^>]*?)android:launchMode="[^"]*"/, '$1android:launchMode="singleTask"');
 if (!/android:launchMode="singleTask"/.test(xml)) xml = xml.replace(/(<activity[^>]*?android:name="\.MainActivity")/, '$1\n            android:launchMode="singleTask"');
+for (const perm of ['android.permission.POST_NOTIFICATIONS', 'android.permission.RECEIVE_BOOT_COMPLETED']) {
+  if (!xml.includes(perm)) xml = xml.replace('<application', '<uses-permission android:name="' + perm + '" />\n    <application');
+}
+if (!xml.includes('ReminderReceiver')) {
+  xml = xml.replace('</application>',
+    '    <receiver android:name=".ReminderReceiver" android:exported="true">\n' +
+    '            <intent-filter>\n' +
+    '                <action android:name="android.intent.action.BOOT_COMPLETED" />\n' +
+    '                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />\n' +
+    '            </intent-filter>\n' +
+    '        </receiver>\n    </application>');
+  console.log('Erinnerungen eingetragen');
+}
 if (!xml.includes('android.intent.action.SEND')) {
   const xml2 = xml.replace(/(<activity[^>]*?android:name="\.MainActivity"[\s\S]*?)(<\/activity>)/,
     '$1    <intent-filter>\n' +
@@ -115,7 +128,8 @@ if (bn) {
 if (!g.includes('text-recognition')) {
   const g2 = g.replace(/^dependencies\s*\{\s*\n/m,
     'dependencies {\n' +
-    "    implementation 'com.google.mlkit:text-recognition:16.0.1'\n");
+    "    implementation 'com.google.mlkit:text-recognition:16.0.1'\n" +
+    "    implementation 'androidx.biometric:biometric:1.1.0'\n");
   if (g2 === g) fail('dependencies { } in build.gradle nicht gefunden');
   g = g2;
   console.log('Texterkennung eingetragen');

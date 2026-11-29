@@ -31,4 +31,21 @@ public class MainActivity extends BridgeActivity {
             }
         });
     }
+
+    // Fuer die App-Sperre: Oberflaeche erfaehrt, wann die App im Hintergrund war.
+    @Override
+    public void onPause() {
+        super.onPause();
+        if (getBridge() != null && getBridge().getWebView() != null) {
+            getBridge().getWebView().evaluateJavascript("window.foxPause&&window.foxPause()", null);
+        }
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        if (getBridge() != null && getBridge().getWebView() != null) {
+            getBridge().getWebView().evaluateJavascript("window.foxResume&&window.foxResume()", null);
+        }
+    }
 }
