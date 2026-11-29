@@ -135,8 +135,8 @@ async function ausFromFiles(files){
       if(!f.b64)f.b64=await readB64(f.file);
       var isPdf=/pdf/i.test(f.type||'')||/\.pdf$/i.test(f.name||''),a={id:uid(),datum:today(),c:0,kat:'Sonstiges',zart:'karte',ocr:true};
       if(R&&R.ocr){var st=$('#ocrS');if(st)st.textContent='Lese '+(files.length>1?(i+1)+' von '+files.length:'Beleg')+' …';
-        var r=await R.ocr({data:f.b64,mime:isPdf?'application/pdf':(f.type||'image/jpeg')}),res=ocReceipt(r.pages||[]);
-        if(res.datum)a.datum=res.datum;if(res.brutto!=null)a.c=cents(res.brutto);if(res.vst!=null&&!D.set.ku)a.vst=cents(res.vst);a.lieferant=res.lieferant||'';a.kat=res.kat;}
+        try{var r=await R.ocr({data:f.b64,mime:isPdf?'application/pdf':(f.type||'image/jpeg')}),res=ocReceipt(r.pages||[]);
+        if(res.datum)a.datum=res.datum;if(res.brutto!=null)a.c=cents(res.brutto);if(res.vst!=null&&!D.set.ku)a.vst=cents(res.vst);a.lieferant=res.lieferant||'';a.kat=res.kat;}catch(oe){a.ocr=false;}}
       await ausStore(f,a);made.push(a);
     }catch(x){fail.push((f.name||'Beleg')+': '+errText(x).slice(0,80));}
   }

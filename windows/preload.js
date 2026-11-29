@@ -1,0 +1,13 @@
+// Brücke zwischen Oberfläche und Windows (Dateien speichern, öffnen, Mail).
+const { contextBridge, ipcRenderer } = require('electron');
+let build = '0';
+try { build = String(require('./build.json').build || '0'); } catch (e) { /* lokal */ }
+contextBridge.exposeInMainWorld('FoxDesk', {
+  build,
+  saveFile: (o) => ipcRenderer.invoke('fr:save', o),
+  share: (o) => ipcRenderer.invoke('fr:share', o),
+  open: (o) => ipcRenderer.invoke('fr:open', o),
+  readUri: (o) => ipcRenderer.invoke('fr:read', o),
+  openExternal: (u) => ipcRenderer.invoke('fr:external', u),
+  openFolder: () => ipcRenderer.invoke('fr:folder')
+});

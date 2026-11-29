@@ -24,7 +24,7 @@ jobs:
           java-version: 17
       - name: Web-Dateien vorbereiten
         run: |
-          mkdir -p www && cp index.html www/index.html && for f in *.js; do case $f in setup-android.js) ;; *) cp "$f" www/;; esac; done
+          mkdir -p www && cp index.html www/index.html && for f in *.js; do case $f in setup-android.js|pdfjs*|desk.js) ;; *) cp "$f" www/;; esac; done
           sed -i "s#__REPO__#${{ github.repository }}#" www/app.js
       - run: npm install
       - run: npx cap add android
@@ -60,3 +60,35 @@ jobs:
           name: Fox Rechnung ${{ github.run_number }}
           body_path: notes.md
           files: FoxRechnung.apk
+
+  windows:
+    needs: build
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Web-Dateien für Windows vorbereiten
+        run: |
+          mkdir -p windows/app
+          cp index.html windows/app/
+          for f in *.js; do case $f in setup-android.js) ;; *) cp "$f" windows/app/;; esac; done
+          sed -i "s#__REPO__#${{ github.repository }}#" windows/app/app.js
+          echo '{"build": "${{ github.run_number }}"}' > windows/build.json
+      - name: Windows-App bauen
+        working-directory: windows
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: |
+          npm install
+          npx electron-builder --win portable --x64 --publish never
+          ls -la dist
+      - name: EXE veröffentlichen
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          files: windows/dist/FoxRechnung-Windows.exe

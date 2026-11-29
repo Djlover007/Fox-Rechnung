@@ -8,7 +8,7 @@ function ic(n){return '<svg class="i"><use href="#i-'+n+'"/></svg>';}
 function load(k,d){try{var v=localStorage.getItem(k);return v?JSON.parse(v):d;}catch(e){return d;}}
 var tT;function toast(m,ms){var t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(tT);tT=setTimeout(function(){t.classList.remove('on');},ms||3800);}
 function isNative(){try{return !!(window.Capacitor&&Capacitor.isNativePlatform&&Capacitor.isNativePlatform());}catch(e){return false;}}
-function plug(name){if(!isNative())return null;try{return (Capacitor.Plugins&&Capacitor.Plugins[name])||Capacitor.registerPlugin(name);}catch(e){return null;}}
+function plug(name){if(window.DeskPlugins&&DeskPlugins[name])return DeskPlugins[name];if(!isNative())return null;try{return (Capacitor.Plugins&&Capacitor.Plugins[name])||Capacitor.registerPlugin(name);}catch(e){return null;}}
 async function fetchT(url,opt,ms){var ctl=new AbortController(),t=setTimeout(function(){ctl.abort();},ms||15000);try{return await fetch(url,Object.assign({signal:ctl.signal},opt||{}));}finally{clearTimeout(t);}}
 function errText(e){return String((e&&e.message)||e||'Unbekannter Fehler');}
 function mb(b){if(!b)return '';return b<1048576?Math.max(1,Math.round(b/1024))+' KB':(b/1048576).toFixed(1).replace('.',',')+' MB';}
@@ -36,7 +36,7 @@ var DEF={ku:true,ziel:14,gueltig:30,preRE:'RE-',preAN:'AN-',ust:19,giro:true,aut
 var D=load('fr-data',null)||{};
 D.firm=D.firm||{};D.kunden=D.kunden||[];D.artikel=D.artikel||[];D.docs=D.docs||[];D.seq=D.seq||{};
 D.set=Object.assign({},DEF,D.set||{});
-function store(){try{localStorage.setItem('fr-data',JSON.stringify(D));if(window.afterStore)afterStore();return true;}catch(e){toast('Speicher voll! Logo verkleinern oder über Einstellungen › Daten eine Sicherung machen.',7000);return false;}}
+function store(){try{if(window.beforeStore)beforeStore();localStorage.setItem('fr-data',JSON.stringify(D));if(window.afterStore)afterStore();return true;}catch(e){toast('Speicher voll! Logo verkleinern oder über Einstellungen › Daten eine Sicherung machen.',7000);return false;}}
 var TYP={RE:'Rechnung',AN:'Angebot',ST:'Stornorechnung'};
 var STL={entwurf:['Entwurf',''],offen:['Offen','blue'],ueber:['Überfällig','bad'],bezahlt:['Bezahlt','good'],storniert:['Storniert',''],storno:['Storno',''],angenommen:['Angenommen','good'],abgelehnt:['Abgelehnt','bad'],abgelaufen:['Abgelaufen','']};
 function getDoc(id){for(var i=0;i<D.docs.length;i++)if(D.docs[i].id===id)return D.docs[i];return null;}
@@ -725,7 +725,8 @@ async function openB64(b64,name,title,o){
       if(!pages.length)throw new Error('Keine Seiten');
       $('#pvp').innerHTML=pages.map(function(p,i){return '<img src="data:image/jpeg;base64,'+p+'" alt="Seite '+(i+1)+'" data-act="pvzoom">';}).join('')+'<p class="pvhint">Tippen zum Vergrößern</p>';
     }else{
-      $('#pvp').innerHTML='<iframe src="data:application/pdf;base64,'+b64+'" title="PDF"></iframe>';
+      var bs=atob(b64),bu=new Uint8Array(bs.length);for(var q=0;q<bs.length;q++)bu[q]=bs.charCodeAt(q);
+      $('#pvp').innerHTML='<iframe src="'+URL.createObjectURL(new Blob([bu],{type:'application/pdf'}))+'" title="PDF"></iframe>';
     }
   }catch(e){
     $('#pvp').innerHTML='<div class="pvwait" style="flex-direction:column">Vorschau fehlgeschlagen: '+esc(errText(e).slice(0,200))+'<button class="btn pri" data-act="pvext">In PDF-App öffnen</button></div>';

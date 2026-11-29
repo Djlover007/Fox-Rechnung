@@ -1,0 +1,23 @@
+{
+  "name": "fox-rechnung",
+  "productName": "Fox Rechnung",
+  "version": "1.0.0",
+  "description": "Fox Rechnung für Windows – Rechnungen schreiben. Design by Mr.Fox",
+  "author": "Djlover007",
+  "main": "main.js",
+  "private": true,
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "de.foxrechnung.desktop",
+    "productName": "Fox Rechnung",
+    "files": ["main.js", "preload.js", "build.json", "icon.png", "app/**/*"],
+    "win": {
+      "target": [{ "target": "portable", "arch": ["x64"] }],
+      "icon": "icon.ico"
+    },
+    "portable": { "artifactName": "FoxRechnung-Windows.exe" }
+  }
+}
