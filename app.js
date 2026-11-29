@@ -78,7 +78,7 @@ function fileName(d,extra){var k=kOf(d);return safe((extra?extra+' ':'')+(d.nr||
 
 /* ================= Navigation ================= */
 var view=load('fr-view','home'),cur=null,back=[],docFilter='alle',docQ='',kQ='',aQ='';
-if(['home','docs','kunden','artikel'].indexOf(view)<0)view='home';
+if(['home','docs','kunden','artikel','ausgaben'].indexOf(view)<0)view='home';
 function go(v,id){
   if(view==='edit'&&cur&&v!=='edit')cleanupDraft(cur);
   if(v==='edit'||v==='show'){if(view!=='edit'&&view!=='show')back=[view];cur=id;}
@@ -102,6 +102,7 @@ function render(){
   else if(view==='artikel')renderArtikel();
   else if(view==='edit')renderEdit();
   else if(view==='show')renderShow();
+  else if(window.extraViews&&extraViews[view])extraViews[view]();
 }
 
 /* ================= Start ================= */
@@ -128,6 +129,7 @@ function renderHome(){
       '<div class="prog"><i style="width:'+pc+'%;'+(pc>=90?'background:var(--bad)':'')+'"></i></div>'+
       '<p class="hint">'+eur(ums)+' von 25.000 €. Bleibst du '+y+' darunter, darfst du '+(+y+1)+' Kleinunternehmer bleiben. Bei über 100.000 € im laufenden Jahr endet die Regel sofort. Im Zweifel frag deinen Steuerberater.</p></div>';
   }
+  if(window.extraHome)h+=extraHome(y);
   var mx=Math.max.apply(null,months.concat([1]));
   h+='<div class="box"><p class="lbl" style="margin:0">Umsatz pro Monat '+y+'</p><div><div class="bars">'+months.map(function(m){return '<i class="'+(m>0?'':'zero')+'" style="height:'+Math.max(3,Math.round(Math.max(0,m)/mx*90))+'px" title="'+eur(m)+'"></i>';}).join('')+'</div>'+
     '<div class="blbl">'+'JFMAMJJASOND'.split('').map(function(c){return '<span>'+c+'</span>';}).join('')+'</div></div></div>';
@@ -823,6 +825,7 @@ function dataSheet(){
     '<div class="srow"><b>Sicherung</b><small>Eine Datei mit allen Kunden, Artikeln, Belegen und Einstellungen. Bewahre sie z. B. in Google Drive auf.</small>'+
     '<div class="g2"><button class="btn sm" data-act="bak-save">'+ic('down')+'Speichern</button><button class="btn sm" data-act="bak-share">'+ic('share')+'Senden</button></div>'+
     '<button class="btn sm" data-act="bak-load">'+ic('undo')+'Sicherung laden</button></div>'+
+    '<div class="srow"><b>Einnahmen-Überschuss-Rechnung</b><small>EÜR als PDF und die Ausgaben-Liste findest du im Tab „Ausgaben“ › Gewinn.</small></div>'+
     '<div class="srow"><b>Rechnungen aus PDF einlesen</b><small>PDFs oder Fotos alter Rechnungen wählen (auch mehrere). Die App erkennt Nummer, Datum, Kunde, Positionen und Beträge.</small><small><b>Aus Gmail:</b> gesendete Mail öffnen › beim PDF-Anhang auf Teilen › Fox Rechnung.</small><button class="btn sm" data-act="ocr-start">'+ic('eye')+'PDFs wählen</button></div>'+
     '<div class="srow"><b>Alte Rechnungen importieren</b><small>Aus einer CSV- oder Excel-Datei, z. B. dem Export aus lexoffice, sevDesk oder deiner eigenen Liste.</small>'+
     '<button class="btn sm" data-act="imp-start">'+ic('down')+'Datei wählen</button>'+
@@ -937,8 +940,8 @@ document.addEventListener('click',async function(e){
     case 'pdf':if(d)openPdf(d);break;
     case 'pvclose':closePv();break;
     case 'pvext':pvExternal();break;
-    case 'pvshare':if(pv){if(pv.orig)shareOrig(pv.d);else sharePdf(pv.d,false,pv.mode);}break;
-    case 'pvmail':if(pv){if(pv.orig)shareOrig(pv.d);else sharePdf(pv.d,true,pv.mode);}break;
+    case 'pvshare':if(pv&&!pv.d){try{if(R)await R.share({data:pv.b64,name:pv.name,mime:'application/pdf',subject:pv.name,text:'',email:'',title:'Senden mit'});else webDownload(pv.b64,pv.name,'application/pdf');}catch(x){toast(errText(x));}break;}if(pv){if(pv.orig)shareOrig(pv.d);else sharePdf(pv.d,false,pv.mode);}break;
+    case 'pvmail':if(pv&&!pv.d){try{if(R)await R.share({data:pv.b64,name:pv.name,mime:'application/pdf',subject:pv.name,text:'',email:'',title:'E-Mail-App wählen'});}catch(x){toast(errText(x));}break;}if(pv){if(pv.orig)shareOrig(pv.d);else sharePdf(pv.d,true,pv.mode);}break;
     case 'pvzoom':b.classList.toggle('z');break;
     case 'share':if(d)sharePdf(d,false);break;
     case 'mail':if(d)sharePdf(d,true);break;

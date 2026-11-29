@@ -125,7 +125,8 @@ input[type=range]{width:100%;accent-color:var(--accent)}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 /* ===== Fox Rechnung ===== */
 .logo,#splash .sp-logo{box-shadow:inset 0 0 0 1px var(--line)}
-.bnav{grid-template-columns:repeat(4,1fr)}
+.bnav{grid-template-columns:repeat(5,1fr)}
+.bnav button{font-size:12px}
 input[type=date],input[type=email],input[type=tel],input[type=number],input[type=search]{width:100%;border:0;border-radius:12px;background:var(--surface2);padding:12px 14px;color:var(--fg);min-height:46px}
 .f textarea,.sheet textarea{font-size:15.5px;min-height:70px}
 .fl{display:flex;flex-direction:column;gap:4px;min-width:0}
@@ -229,6 +230,7 @@ input[type=date],input[type=email],input[type=tel],input[type=number],input[type
     <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.9 1.9 0 0 0 3.4 0"/></symbol>
     <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></symbol>
     <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+    <symbol id="i-receipt" viewBox="0 0 24 24"><path d="M5 3h14v18l-2.3-1.6L14.3 21 12 19.4 9.7 21l-2.4-1.6L5 21z"/><path d="M9 8h6M9 12h6M9 16h3"/></symbol>
     <symbol id="i-up" viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></symbol>
   </defs>
 </svg>
@@ -246,6 +248,7 @@ input[type=date],input[type=email],input[type=tel],input[type=number],input[type
 <nav class="bnav" id="bnav" aria-label="Navigation">
   <button data-tab="home"><span class="pill"><svg class="i"><use href="#i-home"/></svg></span>Start</button>
   <button data-tab="docs"><span class="pill"><svg class="i"><use href="#i-doc"/></svg></span>Belege</button>
+  <button data-tab="ausgaben"><span class="pill"><svg class="i"><use href="#i-receipt"/></svg></span>Ausgaben</button>
   <button data-tab="kunden"><span class="pill"><svg class="i"><use href="#i-users"/></svg></span>Kunden</button>
   <button data-tab="artikel"><span class="pill"><svg class="i"><use href="#i-box"/></svg></span>Artikel</button>
 </nav>
@@ -263,5 +266,6 @@ input[type=date],input[type=email],input[type=tel],input[type=number],input[type
 <script src="import.js"></script>
 <script src="ocr.js"></script>
 <script src="extra.js"></script>
+<script src="ausgaben.js"></script>
 </body>
 </html>
