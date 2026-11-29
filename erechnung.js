@@ -47,7 +47,7 @@ function xrechnungXml(d){
   /* Verkäufer / Käufer */
   var buyerRef=k.leitweg||k.nr||kName(k)||'-';
   x+='<ram:ApplicableHeaderTradeAgreement><ram:BuyerReference>'+xe(buyerRef)+'</ram:BuyerReference>';
-  x+='<ram:SellerTradeParty><ram:Name>'+xe(F.name||F.inhaber)+'</ram:Name>'+
+  x+='<ram:SellerTradeParty>'+(!F.ustid?'<ram:ID>'+xe(F.stnr||F.email||F.name)+'</ram:ID>':'')+'<ram:Name>'+xe(F.name||F.inhaber)+'</ram:Name>'+
     '<ram:DefinedTradeContact><ram:PersonName>'+xe(F.inhaber||F.name)+'</ram:PersonName><ram:TelephoneUniversalCommunication><ram:CompleteNumber>'+xe(F.tel||'')+'</ram:CompleteNumber></ram:TelephoneUniversalCommunication><ram:EmailURIUniversalCommunication><ram:URIID>'+xe(F.email||'')+'</ram:URIID></ram:EmailURIUniversalCommunication></ram:DefinedTradeContact>'+
     '<ram:PostalTradeAddress><ram:PostcodeCode>'+xe(F.plz)+'</ram:PostcodeCode><ram:LineOne>'+xe(F.str)+'</ram:LineOne><ram:CityName>'+xe(F.ort)+'</ram:CityName><ram:CountryID>DE</ram:CountryID></ram:PostalTradeAddress>'+
     '<ram:URIUniversalCommunication><ram:URIID schemeID="EM">'+xe(F.email||'')+'</ram:URIID></ram:URIUniversalCommunication>'+
