@@ -30,7 +30,10 @@ jobs:
           SC=$(find kosit/conf -name 'scenarios.xml' | head -1)
           echo "Validator: $JAR  Szenarien: $SC"
           mkdir -p report
-          java -jar "$JAR" -s "$SC" -r "$(dirname "$SC")" -o report tests/out/*.xml | tee report/log.txt || true
+          ls kosit/val; ls kosit/val/bin 2>/dev/null || true
+          CP="$JAR:$(dirname "$JAR")/libs/*"
+          java -cp "$CP" de.kosit.validationtool.cmd.CommandLineApplication -s "$SC" -r "$(dirname "$SC")" -o report tests/out/*.xml | tee report/log.txt || true
+          ls report
           echo "==== Ergebnis je Datei ===="
           FAIL=0
           shopt -s nullglob
