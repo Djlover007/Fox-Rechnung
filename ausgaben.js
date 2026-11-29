@@ -57,7 +57,7 @@ function euer(y){
   var ku=!!D.set.ku,ein=0,einU=0,n=0,aus=0,vst=0,byK={};
   D.docs.forEach(function(d){
     if(d.typ==='AN'||!d.bezahltAm||String(d.bezahltAm).slice(0,4)!==y||d.status!=='bezahlt')return;
-    var c=calc(d),pay=c.pay!=null?c.pay:c.gross,net=c.payNet!=null?c.payNet:c.net;ein+=pay;einU+=pay-net;n++;
+    var c=calc(d),pay=c.pay,net=c.payNet;if(d.bezahltBetrag!=null&&pay){net=Math.round(net*d.bezahltBetrag/pay);pay=d.bezahltBetrag;}ein+=pay;einU+=pay-net;n++;
   });
   D.ausgaben.forEach(function(a){if(String(a.datum).slice(0,4)!==y)return;var v=ku?a.c:a.c-(a.vst||0);aus+=v;vst+=ku?0:(a.vst||0);byK[a.kat||'Sonstiges']=(byK[a.kat||'Sonstiges']||0)+v;});
   var einNet=ku?ein:ein-einU;
@@ -193,7 +193,7 @@ function euerPdf(y){
   var ein=D.docs.filter(function(d){return d.status==='bezahlt'&&d.typ!=='AN'&&String(d.bezahltAm||'').slice(0,4)===y;}).sort(function(a,b){return a.bezahltAm.localeCompare(b.bezahltAm);});
   function line(c){if(yy>275){P.addPage();yy=20;}P.setFont('helvetica','normal');T(c[0],L,yy);T(c[1],L+24,yy);T(String(c[2]).slice(0,48),L+58,yy);T(c[3],RX,yy,{align:'right'});yy+=5;}
   P.setTextColor(110,104,96);line(['Bezahlt am','Nr.','Kunde','Betrag']);P.setTextColor(23,19,15);
-  ein.forEach(function(d){var c=calc(d);line([dDE(d.bezahltAm),d.nr,kName(kOf(d)),eur(c.pay!=null?c.pay:c.gross)]);});
+  ein.forEach(function(d){var c=calc(d);line([dDE(d.bezahltAm),d.nr,kName(kOf(d)),eur(d.bezahltBetrag!=null?d.bezahltBetrag:c.pay)]);});
   yy+=6;if(yy>260){P.addPage();yy=20;}P.setFont('helvetica','bold');P.setFontSize(11);T('Ausgaben im Einzelnen',L,yy);yy+=7;P.setFontSize(9);
   P.setTextColor(110,104,96);line(['Datum','Kategorie','Bei wem / wofür','Betrag']);P.setTextColor(23,19,15);
   D.ausgaben.filter(function(a){return String(a.datum).slice(0,4)===y;}).sort(function(a,b){return a.datum.localeCompare(b.datum);}).forEach(function(a){line([dDE(a.datum),String(a.kat||'').split(' /')[0],a.lieferant||'',eur(a.c)]);});

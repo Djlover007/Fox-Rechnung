@@ -79,7 +79,7 @@ function renderRemind(){
   var d=remD,done=(d.mahn||[]);
   var h='<h3>Mahnen</h3><div class="chips">'+MSTEPS.map(function(s){return '<button class="chip" data-act="remstep" data-s="'+s+'" aria-pressed="'+(remMode===s)+'">'+MT[s]+'</button>';}).join('')+'</div>';
   var fee=mahnFee(remMode);
-  h+='<div class="srow"><b>'+MT[remMode]+' · '+eur(calc(d).gross+fee)+'</b><small>'+(remMode==='erinnerung'?'Freundlich, ohne Gebühr.':remMode==='mahnung1'?'Bestimmter Ton'+(fee?', mit '+eur(fee)+' Mahngebühr':'')+'.':'Letzte Mahnung mit Hinweis auf weitere Schritte'+(fee?', '+eur(fee)+' Mahngebühr':'')+'.')+' Neue Frist: '+(+D.set.mahnFrist||7)+' Tage.</small>'+
+  h+='<div class="srow"><b>'+MT[remMode]+' · '+eur(calc(d).pay+fee)+'</b><small>'+(remMode==='erinnerung'?'Freundlich, ohne Gebühr.':remMode==='mahnung1'?'Bestimmter Ton'+(fee?', mit '+eur(fee)+' Mahngebühr':'')+'.':'Letzte Mahnung mit Hinweis auf weitere Schritte'+(fee?', '+eur(fee)+' Mahngebühr':'')+'.')+' Neue Frist: '+(+D.set.mahnFrist||7)+' Tage.</small>'+
     (done.length?'<small>Bisher: '+done.map(function(m){return MT[m.s]+' am '+dDE(m.datum);}).join(', ')+'</small>':'')+'</div>';
   h+='<div class="acts"><button class="btn" data-act="remx-pdf">'+ic('eye')+'Ansehen</button><button class="btn" data-act="remx-mail">'+ic('mail')+'Per E-Mail</button><button class="btn" data-act="remx-share">'+ic('share')+'Teilen</button><button class="btn" data-act="remx-save">'+ic('down')+'Speichern</button></div>'+
     '<p class="hint">Mahngebühr und Frist änderst du unter Einstellungen › Mahnungen.</p>';
@@ -104,7 +104,7 @@ async function scheduleAll(){
   var items=[],now=Date.now();
   if(D.set.notify)D.docs.forEach(function(d){
     if(d.typ!=='RE'||d.status!=='offen'||d.alt)return;
-    var k=kName(kOf(d)),amt=eur(calc(d).gross);
+    var k=kName(kOf(d)),amt=eur(calc(d).pay);
     [[1,'ist seit heute überfällig'],[8,'ist seit einer Woche überfällig']].forEach(function(x){
       var t=atTime(addDays(due(d),x[0]),9);
       if(t>now)items.push({id:hashId(d.id+x[0]),at:t,title:'Rechnung '+d.nr+' '+x[1],text:k+' · '+amt+' – tippe zum Mahnen'});
