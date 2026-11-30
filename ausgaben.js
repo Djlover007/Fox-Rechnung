@@ -56,10 +56,12 @@ function ausYears(){var ys={};ys[today().slice(0,4)]=1;D.ausgaben.forEach(functi
 function euer(y){
   var ku=!!D.set.ku,ein=0,einU=0,n=0,aus=0,vst=0,byK={};
   D.docs.forEach(function(d){
-    if(d.typ==='AN'||!d.bezahltAm||String(d.bezahltAm).slice(0,4)!==y||d.status!=='bezahlt')return;
+    if(isOff(d.typ)||!d.bezahltAm||String(d.bezahltAm).slice(0,4)!==y||d.status!=='bezahlt')return;
     var c=calc(d),pay=c.pay,net=c.payNet;if(d.bezahltBetrag!=null&&pay){net=Math.round(net*d.bezahltBetrag/pay);pay=d.bezahltBetrag;}ein+=pay;einU+=pay-net;n++;
   });
   D.ausgaben.forEach(function(a){if(String(a.datum).slice(0,4)!==y)return;var v=ku?a.c:a.c-(a.vst||0);aus+=v;vst+=ku?0:(a.vst||0);byK[a.kat||'Sonstiges']=(byK[a.kat||'Sonstiges']||0)+v;});
+  var km=0;(D.fahrten||[]).forEach(function(f){if(String(f.datum).slice(0,4)===y)km+=(+f.km||0)*(f.hin?2:1);});
+  if(km){var kv=Math.round(km*cents(D.set.kmSatz||0.3));aus+=kv;byK['Fahrtkosten ('+String(Math.round(km*10)/10).replace('.',',')+' km)']=kv;}
   var einNet=ku?ein:ein-einU;
   return {y:y,ku:ku,ein:ein,einNet:einNet,einU:einU,n:n,aus:aus,vst:vst,byK:byK,gewinn:einNet-aus};
 }
@@ -190,7 +192,7 @@ function euerPdf(y){
   if(!e.ku)row('Gezahlte Vorsteuer',eur(e.vst));
   yy+=2;P.setDrawColor(23,19,15);P.line(L,yy-4,RX,yy-4);row('Gewinn',eur(e.gewinn),true);
   yy+=8;P.setFont('helvetica','bold');P.setFontSize(11);T('Einnahmen im Einzelnen',L,yy);yy+=7;P.setFontSize(9);
-  var ein=D.docs.filter(function(d){return d.status==='bezahlt'&&d.typ!=='AN'&&String(d.bezahltAm||'').slice(0,4)===y;}).sort(function(a,b){return a.bezahltAm.localeCompare(b.bezahltAm);});
+  var ein=D.docs.filter(function(d){return d.status==='bezahlt'&&!isOff(d.typ)&&String(d.bezahltAm||'').slice(0,4)===y;}).sort(function(a,b){return a.bezahltAm.localeCompare(b.bezahltAm);});
   function line(c){if(yy>275){P.addPage();yy=20;}P.setFont('helvetica','normal');T(c[0],L,yy);T(c[1],L+24,yy);T(String(c[2]).slice(0,48),L+58,yy);T(c[3],RX,yy,{align:'right'});yy+=5;}
   P.setTextColor(110,104,96);line(['Bezahlt am','Nr.','Kunde','Betrag']);P.setTextColor(23,19,15);
   ein.forEach(function(d){var c=calc(d);line([dDE(d.bezahltAm),d.nr,kName(kOf(d)),eur(d.bezahltBetrag!=null?d.bezahltBetrag:c.pay)]);});
