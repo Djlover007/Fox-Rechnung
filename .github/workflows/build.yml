@@ -22,6 +22,15 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
+      - name: Android-Bibliotheken zwischenspeichern
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('setup-android.js', 'package.json') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
       - name: Web-Dateien vorbereiten
         run: |
           mkdir -p www && cp index.html www/index.html && for f in *.js; do case $f in setup-android.js|pdfjs*|desk.js) ;; *) cp "$f" www/;; esac; done
