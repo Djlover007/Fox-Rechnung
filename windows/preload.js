@@ -9,5 +9,9 @@ contextBridge.exposeInMainWorld('FoxDesk', {
   open: (o) => ipcRenderer.invoke('fr:open', o),
   readUri: (o) => ipcRenderer.invoke('fr:read', o),
   openExternal: (u) => ipcRenderer.invoke('fr:external', u),
-  openFolder: () => ipcRenderer.invoke('fr:folder')
+  openFolder: () => ipcRenderer.invoke('fr:folder'),
+  gconnect: (o) => ipcRenderer.invoke('fr:gconnect', o),
+  gtoken: () => ipcRenderer.invoke('fr:gtoken'),
+  gdisconnect: () => ipcRenderer.invoke('fr:gdisconnect'),
+  gfetch: (o) => ipcRenderer.invoke('fr:gfetch', o)
 });

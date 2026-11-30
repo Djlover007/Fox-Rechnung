@@ -58,6 +58,64 @@ ipcMain.handle('fr:read', (e, o) => {
 ipcMain.handle('fr:external', (e, url) => { if (/^https?:\/\//.test(url)) shell.openExternal(url); });
 ipcMain.handle('fr:folder', () => { fs.mkdirSync(baseDir(), { recursive: true }); shell.openPath(baseDir()); });
 
+// ---------- Google Drive (Anmeldung im Browser, Schlüssel nur auf diesem PC) ----------
+const http = require('http');
+const crypto = require('crypto');
+const SCOPE = 'https://www.googleapis.com/auth/drive.appdata';
+function gFile() { return path.join(app.getPath('userData'), 'google-drive.json'); }
+function gLoad() { try { return JSON.parse(fs.readFileSync(gFile(), 'utf8')); } catch (e) { return {}; } }
+function gSave(o) { fs.writeFileSync(gFile(), JSON.stringify(o)); }
+let gAccess = null, gExp = 0;
+function b64url(b) { return b.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
+ipcMain.handle('fr:gconnect', (e, o) => new Promise((resolve, reject) => {
+  const clientId = String(o.clientId || '').trim(), secret = String(o.secret || '').trim();
+  if (!clientId || !secret) return reject(new Error('Client-ID und Clientschlüssel fehlen'));
+  const verifier = b64url(crypto.randomBytes(48)), challenge = b64url(crypto.createHash('sha256').update(verifier).digest());
+  const srv = http.createServer(async (req, res) => {
+    const u = new URL(req.url, 'http://127.0.0.1'), code = u.searchParams.get('code'), err = u.searchParams.get('error');
+    if (!code && !err) { res.end(); return; }
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    res.end('<html><body style="font-family:sans-serif;text-align:center;padding:60px"><h2>' + (code ? 'Fertig! 🦊' : 'Abgebrochen') + '</h2><p>Du kannst dieses Fenster schließen und zu Fox Rechnung zurückkehren.</p></body></html>');
+    srv.close();
+    if (!code) return reject(new Error('Anmeldung abgebrochen'));
+    try {
+      const r = await fetch('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ code, client_id: clientId, client_secret: secret, redirect_uri: redirect, grant_type: 'authorization_code', code_verifier: verifier }) });
+      const j = await r.json();
+      if (!j.refresh_token) throw new Error(j.error_description || j.error || 'Kein Zugriff erhalten');
+      gSave({ clientId, secret, refresh: j.refresh_token });
+      gAccess = j.access_token; gExp = Date.now() + (j.expires_in - 60) * 1000;
+      resolve({ token: gAccess });
+    } catch (x) { reject(x); }
+  });
+  let redirect = '';
+  srv.listen(0, '127.0.0.1', () => {
+    redirect = 'http://127.0.0.1:' + srv.address().port;
+    const url = 'https://accounts.google.com/o/oauth2/v2/auth?' + new URLSearchParams({ client_id: clientId, redirect_uri: redirect, response_type: 'code', scope: SCOPE,
+      code_challenge: challenge, code_challenge_method: 'S256', access_type: 'offline', prompt: 'consent' });
+    shell.openExternal(url);
+  });
+  setTimeout(() => { try { srv.close(); } catch (x) { /* schon zu */ } reject(new Error('Zeit abgelaufen')); }, 5 * 60 * 1000);
+}));
+ipcMain.handle('fr:gtoken', async () => {
+  if (gAccess && Date.now() < gExp) return { token: gAccess };
+  const c = gLoad();
+  if (!c.refresh) return { needLogin: true };
+  const r = await fetch('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ client_id: c.clientId, client_secret: c.secret, refresh_token: c.refresh, grant_type: 'refresh_token' }) });
+  const j = await r.json();
+  if (!j.access_token) return { needLogin: true, error: j.error_description || j.error };
+  gAccess = j.access_token; gExp = Date.now() + (j.expires_in - 60) * 1000;
+  return { token: gAccess };
+});
+ipcMain.handle('fr:gdisconnect', () => { gAccess = null; try { fs.unlinkSync(gFile()); } catch (e) { /* nichts */ } return true; });
+ipcMain.handle('fr:gfetch', async (e, o) => {
+  // Drive-Aufrufe aus dem Hauptprozess (keine CORS-Probleme), nur zu googleapis.com
+  if (!/^https:\/\/www\.googleapis\.com\//.test(o.url)) throw new Error('nicht erlaubt');
+  const r = await fetch(o.url, { method: o.method || 'GET', headers: o.headers || {}, body: o.body });
+  return { status: r.status, text: await r.text() };
+});
+
 function createWindow() {
   Menu.setApplicationMenu(null);
   const win = new BrowserWindow({

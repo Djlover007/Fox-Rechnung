@@ -5,6 +5,11 @@ import android.content.ActivityNotFoundException;
 import android.database.Cursor;
 import android.provider.OpenableColumns;
 import android.speech.RecognizerIntent;
+import android.content.IntentSender;
+import com.google.android.gms.auth.api.identity.AuthorizationRequest;
+import com.google.android.gms.auth.api.identity.AuthorizationResult;
+import com.google.android.gms.auth.api.identity.Identity;
+import com.google.android.gms.common.api.Scope;
 import androidx.activity.result.ActivityResult;
 import com.getcapacitor.annotation.ActivityCallback;
 import android.content.ContentResolver;
@@ -58,7 +63,7 @@ import java.io.FileOutputStream;
 import java.io.OutputStream;
 
 // Fox Rechnung: PDFs und Exporte speichern, teilen (z. B. per E-Mail) und oeffnen.
-@CapacitorPlugin(name = "Rechnung", permissions = {
+@CapacitorPlugin(name = "Rechnung", requestCodes = {7712}, permissions = {
         @Permission(strings = {"android.permission.POST_NOTIFICATIONS"}, alias = "notifications")
 })
 public class RechnungPlugin extends Plugin {
@@ -541,6 +546,63 @@ public class RechnungPlugin extends Plugin {
             call.resolve();
         } catch (Exception e) {
             call.reject(e.getMessage() == null ? "Widget fehlgeschlagen" : e.getMessage());
+        }
+    }
+
+    // ---------- Google Drive: Anmeldung (nur versteckter App-Ordner, Scope drive.appdata) ----------
+    private static final int REQ_GAUTH = 7712;
+    private PluginCall gCall;
+
+    @PluginMethod
+    public void gauth(PluginCall call) {
+        final boolean interactive = Boolean.TRUE.equals(call.getBoolean("interactive", false));
+        try {
+            AuthorizationRequest req = AuthorizationRequest.builder()
+                    .setRequestedScopes(java.util.Collections.singletonList(new Scope("https://www.googleapis.com/auth/drive.appdata")))
+                    .build();
+            Identity.getAuthorizationClient(getActivity()).authorize(req)
+                    .addOnSuccessListener(res -> {
+                        if (res.hasResolution()) {
+                            if (!interactive) {
+                                JSObject o = new JSObject();
+                                o.put("needLogin", true);
+                                call.resolve(o);
+                                return;
+                            }
+                            try {
+                                gCall = call;
+                                getActivity().startIntentSenderForResult(res.getPendingIntent().getIntentSender(), REQ_GAUTH, null, 0, 0, 0);
+                            } catch (IntentSender.SendIntentException e) {
+                                gCall = null;
+                                call.reject("Google-Anmeldung konnte nicht starten");
+                            }
+                        } else {
+                            JSObject o = new JSObject();
+                            o.put("token", res.getAccessToken());
+                            call.resolve(o);
+                        }
+                    })
+                    .addOnFailureListener(e -> call.reject("Google: " + (e.getMessage() == null ? "Anmeldung fehlgeschlagen" : e.getMessage())));
+        } catch (Exception e) {
+            call.reject(e.getMessage() == null ? "Google-Anmeldung nicht möglich" : e.getMessage());
+        }
+    }
+
+    @Override
+    protected void handleOnActivityResult(int requestCode, int resultCode, Intent data) {
+        super.handleOnActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQ_GAUTH || gCall == null) {
+            return;
+        }
+        PluginCall c = gCall;
+        gCall = null;
+        try {
+            AuthorizationResult r = Identity.getAuthorizationClient(getActivity()).getAuthorizationResultFromIntent(data);
+            JSObject o = new JSObject();
+            o.put("token", r.getAccessToken());
+            c.resolve(o);
+        } catch (Exception e) {
+            c.reject("Google-Anmeldung abgebrochen");
         }
     }
 
