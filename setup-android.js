@@ -45,6 +45,7 @@ if (!xml.includes('<queries>')) {
     '        <intent><action android:name="android.intent.action.VIEW" /><data android:mimeType="application/pdf" /></intent>\n' +
     '        <intent><action android:name="android.intent.action.SEND" /><data android:mimeType="*/*" /></intent>\n' +
     '        <intent><action android:name="android.intent.action.VIEW" /><data android:scheme="https" /></intent>\n' +
+    '        <intent><action android:name="android.speech.action.RECOGNIZE_SPEECH" /></intent>\n' +
     '    </queries>\n</manifest>');
 }
 // Fox Rechnung nur einmal offen; geteilte PDFs (z. B. aus Gmail) kommen in dieselbe App

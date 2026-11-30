@@ -217,6 +217,7 @@ function kundeSheet(id,after){
     if(f[0]==='ort')return;
     h+=field(f,k[f[0]],'data-k');
   });
+  h+='<label class="fl"><span>Sprache der Belege</span><select data-k="sprache"><option value="">Deutsch</option><option value="en"'+(k.sprache==='en'?' selected':'')+'>Englisch</option></select></label>';
   h+='</div><button class="btn pri wide" data-act="kunde-save" data-id="'+(id||'')+'">'+ic('check')+'Speichern</button>';
   if(id&&!kAfter)h+='<button class="btn wide" data-act="new" data-t="RE" data-k="'+id+'">'+ic('plus')+'Rechnung für diesen Kunden</button>';
   if(id&&!used)h+='<button class="lnk" data-act="kunde-del" data-id="'+id+'">Kunde löschen</button>';
@@ -225,7 +226,7 @@ function kundeSheet(id,after){
 }
 function kundeSave(id){
   var k=id?getK(id):{id:uid()};
-  $$('[data-k]',$('#sheet')).forEach(function(el){if(el.tagName==='INPUT')k[el.dataset.k]=el.value.trim();});
+  $$('[data-k]',$('#sheet')).forEach(function(el){if(el.tagName==='INPUT'||el.tagName==='SELECT')k[el.dataset.k]=el.value.trim();});
   if(!k.firma&&!k.name){toast('Bitte Firma oder Name eintragen.');return;}
   if(!id){D.seq.K=(D.seq.K||1000)+1;k.nr='K-'+D.seq.K;D.kunden.push(k);}
   store();closeSheet();toast('Kunde gespeichert.');
@@ -547,15 +548,19 @@ function drawQR(p,data,x,y,size){
 function makePdf(d,mode){
   var P=new window.jspdf.jsPDF({unit:'mm',format:'a4',compress:true});
   var F=d.status==='entwurf'?D.firm:Object.assign({},d.f||D.firm),k=kOf(d)||{},c=calc(d),ku=c.ku,L=25,RX=190,y;
-  var rem=!!MT[mode];
+  var rem=!!MT[mode],EN=String(k.sprache||'')==='en',t=function(x){return EN&&PDF_EN[x]||x;};
+  var DS=Object.assign({farbe:'neutral',schrift:'helvetica',logo:'rechts'},D.set.design||{}),FF=DS.schrift||'helvetica',AC=DCOL[DS.farbe]||DCOL.neutral;
+  var money=EN?moneyEn:window.money,eur=function(cc){return money(cc)+' €';},dDE=EN?dEn:window.dDE;
+  var title=function(){return EN?(rem?{erinnerung:'Payment reminder',mahnung1:'First reminder',mahnung2:'Final reminder'}[mode]:docNameEn(d)):(rem?MT[mode]:docName(d));};
   P.setProperties({title:(rem?MT[mode]+' ':docName(d)+' ')+(d.nr||'Entwurf'),author:F.name||'',creator:'Fox Rechnung'});
   function T(t,x,yy,o){P.text(String(t==null?'':t),x,yy,o);}
-  function font(sz,st,col){P.setFontSize(sz);P.setFont('helvetica',st||'normal');var cc=col||[23,19,15];P.setTextColor(cc[0],cc[1],cc[2]);}
+  function font(sz,st,col){P.setFontSize(sz);P.setFont(FF,st||'normal');var cc=col||[23,19,15];P.setTextColor(cc[0],cc[1],cc[2]);}
   var GR=[110,104,96];
   /* Kopf */
   var logoH=0;
-  if(D.firm.logo){try{var ip=P.getImageProperties(D.firm.logo),h=22,w=ip.width*h/ip.height;if(w>70){w=70;h=ip.height*w/ip.width;}P.addImage(D.firm.logo,ip.fileType||'PNG',RX-w,12,w,h);logoH=h;}catch(e){}}
-  if(!logoH){font(15,'bold');T(F.name||'',RX,22,{align:'right'});if(F.inhaber&&F.inhaber!==F.name){font(9.5,'normal',GR);T(F.inhaber,RX,27,{align:'right'});}}
+  var LL=DS.logo==='links';
+  if(D.firm.logo){try{var ip=P.getImageProperties(D.firm.logo),h=22,w=ip.width*h/ip.height;if(w>70){w=70;h=ip.height*w/ip.width;}P.addImage(D.firm.logo,ip.fileType||'PNG',LL?L:RX-w,12,w,h);logoH=h;}catch(e){}}
+  if(!logoH){font(15,'bold',DS.farbe==='neutral'?null:AC);T(F.name||'',LL?L:RX,22,{align:LL?'left':'right'});if(F.inhaber&&F.inhaber!==F.name){font(9.5,'normal',GR);T(F.inhaber,LL?L:RX,27,{align:LL?'left':'right'});}}
   /* Falz- und Lochmarken */
   P.setDrawColor(190,190,190);P.setLineWidth(0.2);P.line(3,105,8,105);P.line(3,210,8,210);P.line(3,148.5,10,148.5);
   /* Absenderzeile + Empfänger (Fensterbereich DIN 5008) */
@@ -565,21 +570,21 @@ function makePdf(d,mode){
   [k.firma,k.name,k.str,[k.plz,k.ort].join(' ').trim(),(k.land&&!/^(deutschland|de|germany)$/i.test(k.land))?k.land.toUpperCase():''].filter(Boolean).forEach(function(l){T(l,L,y);y+=5;});
   /* Infoblock rechts */
   var info=[];
-  if(rem){info.push(['Datum',dDE(today())],['Rechnungsnr.',d.nr],['Rechnungsdatum',dDE(d.datum)],['Fällig seit',dDE(due(d))]);}
+  if(rem){info.push([t('Datum'),dDE(today())],[t('Rechnungsnr.'),d.nr],[t('Rechnungsdatum'),dDE(d.datum)],[t('Fällig seit'),dDE(due(d))]);}
   else{
-    info.push([NRL[d.typ]||(d.gs||d.typ==='GS'?'Gutschrift-Nr.':d.typ==='ST'?'Storno-Nr.':'Rechnungsnr.'),d.nr||'Entwurf']);
-    info.push([d.typ==='AN'?'Angebotsdatum':'Datum',dDE(d.datum)]);
-    if(d.typ!=='AN')info.push([d.typ==='LS'?'Lieferdatum':d.leistungBis?'Leistungszeitraum':'Leistungsdatum',d.leistungBis&&d.leistungBis!==d.leistung?dDE(d.leistung)+' – '+dDE(d.leistungBis):dDE(d.leistung||d.datum)]);
-    if(d.typ==='AN')info.push(['Gültig bis',dDE(addDays(d.datum,d.gueltig))]);
-    if(d.typ==='ST'&&d.ref)info.push(['Storno zu',d.ref]);
+    info.push([t(NRL[d.typ]||(d.gs||d.typ==='GS'?'Gutschrift-Nr.':d.typ==='ST'?'Storno-Nr.':'Rechnungsnr.')),d.nr||t('Entwurf')]);
+    info.push([t(d.typ==='AN'?'Angebotsdatum':'Datum'),dDE(d.datum)]);
+    if(d.typ!=='AN')info.push([t(d.typ==='LS'?'Lieferdatum':d.leistungBis?'Leistungszeitraum':'Leistungsdatum'),d.leistungBis&&d.leistungBis!==d.leistung?dDE(d.leistung)+' – '+dDE(d.leistungBis):dDE(d.leistung||d.datum)]);
+    if(d.typ==='AN')info.push([t('Gültig bis'),dDE(addDays(d.datum,d.gueltig))]);
+    if(d.typ==='ST'&&d.ref)info.push([t('Storno zu'),d.ref]);
   }
-  if(k.nr)info.push(['Kundennr.',k.nr]);
-  if(k.ustid&&!rem)info.push(['USt-IdNr. Kunde',k.ustid]);
+  if(k.nr)info.push([t('Kundennr.'),k.nr]);
+  if(k.ustid&&!rem)info.push([t('USt-IdNr. Kunde'),k.ustid]);
   y=57;info.forEach(function(r){font(9,'normal',GR);T(r[0],128,y);font(9,'normal');T(r[1],RX,y,{align:'right'});y+=5;});
   /* Titel */
-  y=103;font(17,'bold');
-  T(rem?MT[mode]:(docName(d)+(d.nr?' '+d.nr:'')),L,y);
-  if(d.status==='entwurf'){P.saveGraphicsState&&P.saveGraphicsState();font(60,'bold',[236,232,226]);T('ENTWURF',105,190,{align:'center',angle:30});if(P.restoreGraphicsState)P.restoreGraphicsState();}
+  y=103;font(17,'bold',DS.farbe==='neutral'?null:AC);
+  T(title()+(!rem&&d.nr?' '+d.nr:''),L,y);
+  if(d.status==='entwurf'){P.saveGraphicsState&&P.saveGraphicsState();font(60,'bold',[236,232,226]);T(t('ENTWURF'),105,190,{align:'center',angle:30});if(P.restoreGraphicsState)P.restoreGraphicsState();}
   y+=8;
   if(d.betreff&&!rem){font(10.5,'bold');T(d.betreff,L,y);y+=7;}
   font(10.5,'normal');
@@ -589,8 +594,12 @@ function makePdf(d,mode){
   if(rem){
     var c2=calc(d),fee=mahnFee(mode),frist=dDE(addDays(today(),+D.set.mahnFrist||7)),total=c2.pay+fee;
     var prev=(d.mahn||[]).filter(function(m){return m.s!==mode;}).map(function(m){return MT[m.s]+' vom '+dDE(m.datum);});
-    para('Guten Tag,');
-    if(mode==='erinnerung'){
+    para(t('Guten Tag,'));
+    if(EN){
+      para(mode==='erinnerung'?'This is a friendly reminder that our invoice '+d.nr+' dated '+dDE(d.datum)+' for '+eur(c2.pay)+' was due on '+dDE(due(d))+' and has not yet been paid.':
+        mode==='mahnung1'?'Unfortunately we have not yet received payment for our invoice '+d.nr+' dated '+dDE(d.datum)+'.':'Despite our previous reminders, invoice '+d.nr+' dated '+dDE(d.datum)+' is still unpaid. This is our final reminder.');
+      para('Please transfer the outstanding amount'+(fee?' including the reminder fee':'')+' by '+frist+' to the account below.'+(mode==='mahnung2'?' If we do not receive payment by then, we will take further steps without further notice.':''));
+    }else if(mode==='erinnerung'){
       para('sicher ist es Ihrer Aufmerksamkeit entgangen: Unsere Rechnung '+d.nr+' vom '+dDE(d.datum)+' über '+eur(c2.pay)+' war am '+dDE(due(d))+' fällig und ist bei uns noch nicht eingegangen.');
       para('Bitte überweisen Sie den offenen Betrag bis zum '+frist+' auf das unten genannte Konto. Sollten Sie die Zahlung inzwischen veranlasst haben, betrachten Sie dieses Schreiben bitte als gegenstandslos.');
     }else if(mode==='mahnung1'){
@@ -602,18 +611,18 @@ function makePdf(d,mode){
     }
     /* Betragsaufstellung */
     y+=1;var sx=110;
-    font(10,'normal');T('Rechnungsbetrag ('+d.nr+')',sx,y);T(eur(c2.pay),RX,y,{align:'right'});y+=5.5;
-    if(fee){T('Mahngebühr',sx,y);T(eur(fee),RX,y,{align:'right'});y+=5.5;}
+    font(10,'normal');T(t('Rechnungsbetrag')+' ('+d.nr+')',sx,y);T(eur(c2.pay),RX,y,{align:'right'});y+=5.5;
+    if(fee){T(t('Mahngebühr'),sx,y);T(eur(fee),RX,y,{align:'right'});y+=5.5;}
     P.setDrawColor(23,19,15);P.setLineWidth(0.35);P.line(sx,y-3.4,RX,y-3.4);P.setLineWidth(0.2);
-    font(11,'bold');T('Offener Betrag',sx,y+1.5);T(eur(total),RX,y+1.5,{align:'right'});y+=11;
+    font(11,'bold');T(t('Offener Betrag'),sx,y+1.5);T(eur(total),RX,y+1.5,{align:'right'});y+=11;
     payBlock(total,(mode==='erinnerung'?'Rechnung ':'Mahnung ')+d.nr);
-    para('Sollten Sie die Zahlung inzwischen veranlasst haben, betrachten Sie dieses Schreiben bitte als gegenstandslos.',GR);
-    para('Mit freundlichen Grüßen');para(F.inhaber||F.name||'');
+    para(t('Sollten Sie die Zahlung inzwischen veranlasst haben, betrachten Sie dieses Schreiben bitte als gegenstandslos.'),GR);
+    para(t('Mit freundlichen Grüßen'));para(F.inhaber||F.name||'');
   }else{
     para(d.intro);
     /* Tabelle */
     var LS=d.typ==='LS',cM=LS?RX:ku?140:128,cU=146,cE=ku?166:166,cG=RX,dW=LS?120:(ku?cM-22:cM-24)-(L+9);
-    function head(){P.setFillColor(239,235,230);P.rect(L-2,y-4.6,RX-L+4,7,'F');font(9,'bold',GR);T('Pos.',L,y);T('Beschreibung',L+9,y);T('Menge',cM,y,{align:'right'});if(!ku&&!LS)T('USt.',cU,y,{align:'right'});if(!LS)T('Einzelpreis',cE,y,{align:'right'});if(!LS)T('Gesamt',cG,y,{align:'right'});y+=7;}
+    function head(){var tn=DS.farbe==='neutral'?[239,235,230]:AC.map(function(v){return Math.round(v*0.16+255*0.84);});P.setFillColor(tn[0],tn[1],tn[2]);P.rect(L-2,y-4.6,RX-L+4,7,'F');font(9,'bold',GR);T(t('Pos.'),L,y);T(t('Beschreibung'),L+9,y);T(t('Menge'),cM,y,{align:'right'});if(!ku&&!LS)T(t('USt.'),cU,y,{align:'right'});if(!LS)T(t('Einzelpreis'),cE,y,{align:'right'});if(!LS)T(t('Gesamt'),cG,y,{align:'right'});y+=7;}
     if(y>240)newPage();
     head();
     d.pos.forEach(function(p,i){
@@ -621,44 +630,53 @@ function makePdf(d,mode){
       var hh=tl.length*4.6+dl.length*4.1+3;
       if(y+hh>262){newPage();head();}
       font(10,'normal');T(String(i+1),L,y);
-      T(nf(p.m)+(p.e?' '+p.e:''),cM,y,{align:'right'});if(!ku&&!LS)T((+p.u||0)+' %',cU,y,{align:'right'});
+      T((EN?nf(p.m).replace(',','.'):nf(p.m))+(p.e?' '+(EN&&UNIT_EN[p.e]||p.e):''),cM,y,{align:'right'});if(!ku&&!LS)T((+p.u||0)+' %',cU,y,{align:'right'});
       if(!LS){T(money(cents(p.p)),cE,y,{align:'right'});T(money(lineC(p)),cG,y,{align:'right'});}
       font(10,'bold');tl.forEach(function(l){T(l,L+9,y);y+=4.6;});
       font(9,'normal',GR);dl.forEach(function(l){T(l,L+9,y);y+=4.1;});
       y+=1.5;P.setDrawColor(225,220,214);P.line(L-2,y-2.2,RX+2,y-2.2);y+=1.5;
     });
     /* Summen */
-    if(LS){y+=4;para('Ware/Leistung erhalten: ______________________________   Datum: ____________',GR);para(d.fromAN?'Bezug: '+({AN:'Angebot',AB:'Auftragsbestätigung'}[d.fromTyp]||'Auftrag')+' '+d.fromAN+'.':'',GR);para(d.outro);}
+    if(LS){y+=4;if(!d.sig)para(t('Ware/Leistung erhalten: ______________________________   Datum: ____________'),GR);para(d.fromAN?t('Bezug:')+' '+(EN?'':({AN:'Angebot',AB:'Auftragsbestätigung'}[d.fromTyp]||'Auftrag')+' ')+d.fromAN+'.':'',GR);para(d.outro);sigBlock();}
     else{
     if(y>240)newPage();
     y+=3;var sx=128;
-    if(c.disc){font(10,'normal');T('Zwischensumme',sx,y);T(eur(c.sub),RX,y,{align:'right'});y+=5.5;T('abzgl. '+String(c.rb).replace('.',',')+' % Rabatt',sx,y);T('– '+eur(c.disc),RX,y,{align:'right'});y+=5.5;}
+    if(c.disc){font(10,'normal');T(t('Zwischensumme'),sx,y);T(eur(c.sub),RX,y,{align:'right'});y+=5.5;T(EN?'less '+c.rb+' % discount':'abzgl. '+String(c.rb).replace('.',',')+' % Rabatt',sx,y);T('– '+eur(c.disc),RX,y,{align:'right'});y+=5.5;}
     if(!ku){
-      font(10,'normal');T('Nettobetrag',sx,y);T(eur(c.net),RX,y,{align:'right'});y+=5.5;
-      c.groups.forEach(function(g){T('zzgl. USt. '+g.r+' % auf '+money(g.base),sx,y);T(eur(g.tax),RX,y,{align:'right'});y+=5.5;});
+      font(10,'normal');T(t('Nettobetrag'),sx,y);T(eur(c.net),RX,y,{align:'right'});y+=5.5;
+      c.groups.forEach(function(g){T((EN?'plus VAT '+g.r+' % on ':'zzgl. USt. '+g.r+' % auf ')+money(g.base),sx,y);T(eur(g.tax),RX,y,{align:'right'});y+=5.5;});
     }
-    P.setDrawColor(23,19,15);P.setLineWidth(0.35);P.line(sx,y-3.4,RX,y-3.4);P.setLineWidth(0.2);
-    font(11.5,'bold');T(d.typ==='ST'?'Gutschrift gesamt':'Gesamtbetrag',sx,y+1.5);T(eur(c.gross),RX,y+1.5,{align:'right'});y+=11;
+    if(DS.farbe!=='neutral')P.setDrawColor(AC[0],AC[1],AC[2]);else P.setDrawColor(23,19,15);P.setLineWidth(0.35);P.line(sx,y-3.4,RX,y-3.4);P.setLineWidth(0.2);
+    font(11.5,'bold');T(t(d.typ==='ST'?'Gutschrift gesamt':'Gesamtbetrag'),sx,y+1.5);T(eur(c.gross),RX,y+1.5,{align:'right'});y+=11;
     if(c.abz.length){
-      y-=3;c.abz.forEach(function(a){font(9.5,'normal');T('abzgl. Abschlag '+a.nr+' vom '+dDE(a.datum),sx-40,y);T('– '+eur(a.gross),RX,y,{align:'right'});y+=4.6;
-        if(!ku){font(8,'normal',GR);T('(netto '+money(a.net)+' €, USt. '+money(a.gross-a.net)+' €)',sx-40,y);y+=4.6;}});
+      y-=3;c.abz.forEach(function(a){font(9.5,'normal');T((EN?'less partial invoice ':'abzgl. Abschlag ')+a.nr+(EN?' of ':' vom ')+dDE(a.datum),sx-40,y);T('– '+eur(a.gross),RX,y,{align:'right'});y+=4.6;
+        if(!ku){font(8,'normal',GR);T((EN?'(net ':'(netto ')+money(a.net)+(EN?' €, VAT ':' €, USt. ')+money(a.gross-a.net)+' €)',sx-40,y);y+=4.6;}});
       P.setDrawColor(23,19,15);P.setLineWidth(0.35);P.line(sx,y-2.4,RX,y-2.4);P.setLineWidth(0.2);
-      font(11.5,'bold');T('Noch zu zahlen',sx,y+2.5);T(eur(c.pay),RX,y+2.5,{align:'right'});y+=12;
+      font(11.5,'bold');T(t('Noch zu zahlen'),sx,y+2.5);T(eur(c.pay),RX,y+2.5,{align:'right'});y+=12;
     }
-    if(ku)para('Gemäß § 19 UStG wird keine Umsatzsteuer berechnet (Kleinunternehmerregelung).',GR);
+    if(ku)para(t('Gemäß § 19 UStG wird keine Umsatzsteuer berechnet (Kleinunternehmerregelung).'),GR);
     if(d.typ==='RE'){
       var z=+d.ziel||0;
-      para(z>0?'Bitte überweisen Sie den Betrag von '+eur(c.pay)+' bis zum '+dDE(due(d))+(d.nr?' unter Angabe der Rechnungsnummer '+d.nr:'')+' auf das unten genannte Konto.':
+      if(EN)para(z>0?'Please transfer the amount of '+eur(c.pay)+' by '+dDE(due(d))+(d.nr?', quoting invoice number '+d.nr+',':'')+' to the account below.':'Please transfer the amount of '+eur(c.pay)+' immediately without deduction'+(d.nr?', quoting invoice number '+d.nr:'')+'.');
+      else para(z>0?'Bitte überweisen Sie den Betrag von '+eur(c.pay)+' bis zum '+dDE(due(d))+(d.nr?' unter Angabe der Rechnungsnummer '+d.nr:'')+' auf das unten genannte Konto.':
         'Bitte überweisen Sie den Betrag von '+eur(c.pay)+' sofort ohne Abzug'+(d.nr?' unter Angabe der Rechnungsnummer '+d.nr:'')+'.');
-      var sk=skontoInfo(d);if(sk)para('Bei Zahlung bis zum '+dDE(sk.bis)+' gewähren wir '+String(sk.p).replace('.',',')+' % Skonto ('+eur(sk.abzug)+'). Sie zahlen dann nur '+eur(sk.zahl)+'.');
-      if(d.abschlag)para('Dies ist eine Abschlagsrechnung. Sie wird mit der Schlussrechnung verrechnet.',GR);
-      if(d.fromAN)para('Grundlage: '+({AB:'unsere Auftragsbestätigung',LS:'unser Lieferschein'}[d.fromTyp]||'unser Angebot')+' '+d.fromAN+'.',GR);
-      payBlock(c.pay,'Rechnung '+(d.nr||''));
+      var sk=skontoInfo(d);if(sk&&EN)para('If paid by '+dDE(sk.bis)+', you may deduct '+sk.p+' % early payment discount ('+eur(sk.abzug)+'). You then pay only '+eur(sk.zahl)+'.');else if(sk)para('Bei Zahlung bis zum '+dDE(sk.bis)+' gewähren wir '+String(sk.p).replace('.',',')+' % Skonto ('+eur(sk.abzug)+'). Sie zahlen dann nur '+eur(sk.zahl)+'.');
+      if(d.abschlag)para(t('Dies ist eine Abschlagsrechnung. Sie wird mit der Schlussrechnung verrechnet.'),GR);
+      if(d.fromAN&&EN)para('Based on our '+({AB:'order confirmation',LS:'delivery note'}[d.fromTyp]||'quotation')+' '+d.fromAN+'.',GR);else if(d.fromAN)para('Grundlage: '+({AB:'unsere Auftragsbestätigung',LS:'unser Lieferschein'}[d.fromTyp]||'unser Angebot')+' '+d.fromAN+'.',GR);
+      payBlock(c.pay,(EN?'Invoice ':'Rechnung ')+(d.nr||''));
     }
-    if(d.typ==='AN')para('Dieses Angebot ist gültig bis zum '+dDE(addDays(d.datum,d.gueltig))+'.');
-    if(d.typ==='AB')para('Die Rechnung erhalten Sie nach Ausführung der Leistung.'+(d.fromAN?' Grundlage: unser Angebot '+d.fromAN+'.':''));
+    if(d.typ==='AN')para(EN?'This quotation is valid until '+dDE(addDays(d.datum,d.gueltig))+'.':'Dieses Angebot ist gültig bis zum '+dDE(addDays(d.datum,d.gueltig))+'.');
+    if(d.typ==='AB')para(EN?'You will receive the invoice after completion of the work.'+(d.fromAN?' Based on our quotation '+d.fromAN+'.':''):'Die Rechnung erhalten Sie nach Ausführung der Leistung.'+(d.fromAN?' Grundlage: unser Angebot '+d.fromAN+'.':''));
     para(d.outro);
+    if(d.typ==='AN'||d.typ==='AB')sigBlock();
     }
+  }
+  function sigBlock(){
+    if(!d.sig||!d.sig.img)return;
+    if(y>235)newPage();
+    y+=4;try{P.addImage(d.sig.img,'PNG',L,y,55,20);}catch(e){}
+    P.setDrawColor(120,120,120);P.line(L,y+21,L+75,y+21);
+    font(8.5,'normal',GR);T((d.typ==='LS'?t('Ware/Leistung erhalten'):t('Auftrag erteilt'))+': '+(d.sig.name||'')+', '+dDE(d.sig.datum),L,y+25);y+=31;
   }
   function payBlock(amount,purpose){
     if(amount<=0)return;
@@ -666,8 +684,8 @@ function makePdf(d,mode){
     if(!giro&&!pp)return;
     if(y>232)newPage();
     var qy=y,blocks=[];
-    if(giro)blocks.push({qr:giroPayload(F,amount,purpose),t:'Bezahlen mit GiroCode',s:'In der Banking-App scannen (Überweisung › Scannen). Betrag und Verwendungszweck sind schon eingetragen.'});
-    if(pp)blocks.push({qr:ppLink(F,amount),t:'Bezahlen mit PayPal',s:'Mit der Handy-Kamera scannen oder öffnen: '+ppLink(F,amount).replace('https://','')+'. Bitte Rechnungsnummer angeben.'});
+    if(giro)blocks.push({qr:giroPayload(F,amount,purpose),t:t('Bezahlen mit GiroCode'),s:t('In der Banking-App scannen (Überweisung › Scannen). Betrag und Verwendungszweck sind schon eingetragen.')});
+    if(pp)blocks.push({qr:ppLink(F,amount),t:t('Bezahlen mit PayPal'),s:(EN?'Scan with your phone camera or open: ':'Mit der Handy-Kamera scannen oder öffnen: ')+ppLink(F,amount).replace('https://','')+(EN?'. Please state the invoice number.':'. Bitte Rechnungsnummer angeben.')});
     var colW=blocks.length>1?(RX-L)/2:(RX-L);
     blocks.forEach(function(b,i){
       var x=L+i*colW;
@@ -682,19 +700,31 @@ function makePdf(d,mode){
   for(var pg=1;pg<=n;pg++){
     P.setPage(pg);P.setDrawColor(210,204,197);P.setLineWidth(0.2);P.line(L,274,RX,274);
     font(7.3,'normal',GR);
-    var c1=[F.name,F.inhaber&&F.inhaber!==F.name?'Inh. '+F.inhaber:'',F.str,[F.plz,F.ort].join(' ').trim()].filter(Boolean);
-    var c2=[F.tel?'Tel. '+F.tel:'',F.email,F.web,F.stnr?'Steuernr. '+F.stnr:'',F.ustid?'USt-IdNr. '+F.ustid:''].filter(Boolean);
-    var c3=[F.bank,F.iban?'IBAN '+F.iban:'',F.bic?'BIC '+F.bic:'',F.kontoinhaber&&F.kontoinhaber!==F.name?'Kontoinh. '+F.kontoinhaber:'',ppName(F)?'paypal.me/'+ppName(F):''].filter(Boolean);
+    var c1=[F.name,F.inhaber&&F.inhaber!==F.name?t('Inh.')+' '+F.inhaber:'',F.str,[F.plz,F.ort].join(' ').trim()].filter(Boolean);
+    var c2=[F.tel?t('Tel.')+' '+F.tel:'',F.email,F.web,F.stnr?t('Steuernr.')+' '+F.stnr:'',F.ustid?t('USt-IdNr.')+' '+F.ustid:''].filter(Boolean);
+    var c3=[F.bank,F.iban?'IBAN '+F.iban:'',F.bic?'BIC '+F.bic:'',F.kontoinhaber&&F.kontoinhaber!==F.name?t('Kontoinh.')+' '+F.kontoinhaber:'',ppName(F)?'paypal.me/'+ppName(F):''].filter(Boolean);
     c1.slice(0,5).forEach(function(l,i){T(l,L,278+i*3.4);});
     c2.slice(0,5).forEach(function(l,i){T(l,85,278+i*3.4);});
     c3.slice(0,5).forEach(function(l,i){T(l,140,278+i*3.4);});
-    if(n>1){font(8,'normal',GR);T('Seite '+pg+' von '+n,RX,270,{align:'right'});}
+    if(n>1){font(8,'normal',GR);T(EN?'Page '+pg+' of '+n:'Seite '+pg+' von '+n,RX,270,{align:'right'});}
   }
   return P;
 }
 var MT={erinnerung:'Zahlungserinnerung',mahnung1:'1. Mahnung',mahnung2:'2. Mahnung'};
 var MF={erinnerung:'Erinnerung',mahnung1:'Mahnung 1',mahnung2:'Mahnung 2'};
 function mahnFee(mode){return mode==='mahnung2'?cents(D.set.mahnFee2||0):mode==='mahnung1'?cents(D.set.mahnFee1||0):0;}
+var PDF_EN={'Datum':'Date','Rechnungsnr.':'Invoice no.','Rechnungsdatum':'Invoice date','Fällig seit':'Due since','Angebotsnr.':'Quotation no.','Auftragsnr.':'Order no.','Lieferscheinnr.':'Delivery note no.','Gutschrift-Nr.':'Credit note no.','Storno-Nr.':'Cancellation no.','Entwurf':'Draft','ENTWURF':'DRAFT',
+  'Angebotsdatum':'Quotation date','Lieferdatum':'Delivery date','Leistungszeitraum':'Service period','Leistungsdatum':'Date of service','Gültig bis':'Valid until','Storno zu':'Cancels invoice','Kundennr.':'Customer no.','USt-IdNr. Kunde':'Customer VAT ID',
+  'Guten Tag,':'Dear Sir or Madam,','Rechnungsbetrag':'Invoice amount','Mahngebühr':'Reminder fee','Offener Betrag':'Amount due','Sollten Sie die Zahlung inzwischen veranlasst haben, betrachten Sie dieses Schreiben bitte als gegenstandslos.':'If you have already paid, please disregard this letter.','Mit freundlichen Grüßen':'Kind regards',
+  'Pos.':'Item','Beschreibung':'Description','Menge':'Qty','USt.':'VAT','Einzelpreis':'Unit price','Gesamt':'Total','Ware/Leistung erhalten: ______________________________   Datum: ____________':'Goods/services received: ______________________________   Date: ____________','Bezug:':'Reference:',
+  'Zwischensumme':'Subtotal','Nettobetrag':'Net amount','Gutschrift gesamt':'Total credit','Gesamtbetrag':'Total amount','Noch zu zahlen':'Amount due','Gemäß § 19 UStG wird keine Umsatzsteuer berechnet (Kleinunternehmerregelung).':'No VAT is charged according to § 19 UStG (German small business regulation).',
+  'Dies ist eine Abschlagsrechnung. Sie wird mit der Schlussrechnung verrechnet.':'This is a partial invoice. It will be offset against the final invoice.','Bezahlen mit GiroCode':'Pay with GiroCode (SEPA)','In der Banking-App scannen (Überweisung › Scannen). Betrag und Verwendungszweck sind schon eingetragen.':'Scan in your banking app. Amount and reference are filled in automatically.',
+  'Bezahlen mit PayPal':'Pay with PayPal','Inh.':'Owner','Tel.':'Phone','Steuernr.':'Tax no.','USt-IdNr.':'VAT ID','Kontoinh.':'Account holder','Ware/Leistung erhalten':'Goods/services received','Auftrag erteilt':'Order placed'};
+var UNIT_EN={'Std.':'hrs','Stück':'pcs','Pauschal':'lump sum','Tag':'days','Sack':'bags','Monat':'months','Woche':'weeks','Stk':'pcs','Stk.':'pcs'};
+var DCOL={neutral:[23,19,15],orange:[230,104,18],blau:[29,91,191],gruen:[22,128,82],rot:[190,38,48],lila:[110,62,170],petrol:[14,116,128],schwarz:[23,19,15]};
+function moneyEn(c){var neg=c<0;c=Math.abs(Math.round(c));return (neg?'-':'')+String(Math.floor(c/100)).replace(/\B(?=(\d{3})+(?!\d))/g,',')+'.'+pad(c%100,2);}
+function dEn(s){if(!s)return '';var p=String(s).split('-');if(p.length!==3)return s;return (+p[2])+' '+['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][+p[1]-1]+' '+p[0];}
+function docNameEn(d){if(d.typ==='RE'&&d.abschlag)return 'Partial invoice';if(d.gs||d.typ==='GS')return 'Credit note';if(d.typ==='RE'&&d.abz&&d.abz.length)return 'Final invoice';return {RE:'Invoice',AN:'Quotation',AB:'Order confirmation',LS:'Delivery note',ST:'Cancellation invoice'}[d.typ]||'Invoice';}
 function pdfB64(P){return P.output('datauristring').split(',')[1];}
 var R=plug('Rechnung');
 function webDownload(b64,name,mime){var a=document.createElement('a');a.href='data:'+mime+';base64,'+b64;a.download=name;document.body.appendChild(a);a.click();a.remove();}

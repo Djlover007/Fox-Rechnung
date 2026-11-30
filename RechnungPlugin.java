@@ -4,6 +4,9 @@ import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.database.Cursor;
 import android.provider.OpenableColumns;
+import android.speech.RecognizerIntent;
+import androidx.activity.result.ActivityResult;
+import com.getcapacitor.annotation.ActivityCallback;
 import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Context;
@@ -487,6 +490,39 @@ public class RechnungPlugin extends Plugin {
         JSObject r = new JSObject();
         r.put("granted", getPermissionState("notifications") == PermissionState.GRANTED);
         call.resolve(r);
+    }
+
+    // ---------- Spracheingabe (Google-Spracherkennung des Handys) ----------
+    @PluginMethod
+    public void listen(PluginCall call) {
+        Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+        i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+        i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "de-DE");
+        i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "de-DE");
+        i.putExtra(RecognizerIntent.EXTRA_PROMPT, call.getString("prompt", "Was soll auf die Rechnung?"));
+        i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3);
+        try {
+            startActivityForResult(call, i, "listenResult");
+        } catch (ActivityNotFoundException e) {
+            call.reject("Auf dem Handy ist keine Spracherkennung installiert (Google-App nötig).");
+        }
+    }
+
+    @ActivityCallback
+    private void listenResult(PluginCall call, ActivityResult result) {
+        if (call == null) {
+            return;
+        }
+        JSObject o = new JSObject();
+        String text = "";
+        if (result.getResultCode() == Activity.RESULT_OK && result.getData() != null) {
+            ArrayList<String> m = result.getData().getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
+            if (m != null && !m.isEmpty()) {
+                text = m.get(0);
+            }
+        }
+        o.put("text", text);
+        call.resolve(o);
     }
 
     // Vorschau in der App: Android zeichnet jede PDF-Seite als Bild (weisser Hintergrund).

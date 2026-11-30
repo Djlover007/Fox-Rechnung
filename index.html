@@ -217,6 +217,9 @@ html.desk .deskonly{display:block}
 .bars2{display:grid;grid-template-columns:repeat(12,1fr);gap:4px;align-items:end;height:90px}
 .bars2>div{display:flex;gap:1px;align-items:flex-end;justify-content:center}
 .bars2 i{display:block;width:45%;background:var(--accent);border-radius:3px 3px 1px 1px}
+.sigwrap{position:relative;background:#fff;border-radius:16px;border:2px dashed var(--line);height:180px;touch-action:none}
+.sigwrap canvas{width:100%;height:100%;display:block;touch-action:none}
+.sigwrap span{position:absolute;left:0;right:0;bottom:14px;text-align:center;color:#b9b2aa;pointer-events:none;font-size:14px}
 .logoimg{max-width:220px;max-height:90px;background:#fff;border-radius:10px;padding:6px}
 </style>
 </head>
@@ -288,6 +291,8 @@ html.desk .deskonly{display:block}
 <script src="erechnung.js"></script>
 <script src="sync.js"></script>
 <script src="mehr.js"></script>
+<script src="design.js"></script>
+<script src="voice.js"></script>
 <script src="drop.js"></script>
 </body>
 </html>
