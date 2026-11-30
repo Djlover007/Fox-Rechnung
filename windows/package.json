@@ -13,11 +13,30 @@
   "build": {
     "appId": "de.foxrechnung.desktop",
     "productName": "Fox Rechnung",
-    "files": ["main.js", "preload.js", "build.json", "icon.png", "app/**/*"],
+    "files": [
+      "main.js",
+      "preload.js",
+      "build.json",
+      "icon.png",
+      "app/**/*",
+      "node_modules/**/*"
+    ],
     "win": {
-      "target": [{ "target": "portable", "arch": ["x64"] }],
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
       "icon": "icon.ico"
     },
-    "portable": { "artifactName": "FoxRechnung-Windows.exe" }
+    "portable": {
+      "artifactName": "FoxRechnung-Windows.exe"
+    }
+  },
+  "dependencies": {
+    "nodemailer": "^6.9.16"
   }
 }

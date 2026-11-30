@@ -40,6 +40,9 @@
     open:function(o){return F.open(o);},
     readUri:function(o){return F.readUri(o);},
     ocr:ocr,
+    sendMail:function(o){return F.sendMail(o);},
+    mailSetPass:function(o){return F.mailSetPass(o);},
+    mailHasPass:function(){return F.mailHasPass();},
     addListener:function(){}
   }};
   /* Update für Windows: neue Version auf GitHub suchen und Download öffnen */

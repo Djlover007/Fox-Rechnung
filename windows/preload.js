@@ -13,5 +13,8 @@ contextBridge.exposeInMainWorld('FoxDesk', {
   gconnect: (o) => ipcRenderer.invoke('fr:gconnect', o),
   gtoken: () => ipcRenderer.invoke('fr:gtoken'),
   gdisconnect: () => ipcRenderer.invoke('fr:gdisconnect'),
-  gfetch: (o) => ipcRenderer.invoke('fr:gfetch', o)
+  gfetch: (o) => ipcRenderer.invoke('fr:gfetch', o),
+  mailSetPass: (o) => ipcRenderer.invoke('fr:mailpass', o && o.pass),
+  mailHasPass: () => ipcRenderer.invoke('fr:mailhas'),
+  sendMail: (o) => ipcRenderer.invoke('fr:mail', o)
 });

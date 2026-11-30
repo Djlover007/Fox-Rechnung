@@ -61,6 +61,26 @@ import java.io.ByteArrayOutputStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.io.File;
+import java.util.Date;
+import java.util.Properties;
+
+import javax.activation.DataHandler;
+import javax.mail.AuthenticationFailedException;
+import javax.mail.Authenticator;
+import javax.mail.Message;
+import javax.mail.Multipart;
+import javax.mail.PasswordAuthentication;
+import javax.mail.Session;
+import javax.mail.Transport;
+import javax.mail.internet.InternetAddress;
+import javax.mail.internet.MimeBodyPart;
+import javax.mail.internet.MimeMessage;
+import javax.mail.internet.MimeMultipart;
+import javax.mail.internet.MimeUtility;
+import javax.mail.util.ByteArrayDataSource;
+
+import androidx.security.crypto.EncryptedSharedPreferences;
+import androidx.security.crypto.MasterKey;
 import java.io.FileOutputStream;
 import java.io.OutputStream;
 
@@ -703,6 +723,103 @@ public class RechnungPlugin extends Plugin {
         } catch (ActivityNotFoundException ex) {
             call.reject("Keine Kalender-App gefunden.");
         }
+    }
+
+    // ---------- E-Mail direkt senden (SMTP). App-Passwort verschlüsselt nur auf diesem Gerät ----------
+    private android.content.SharedPreferences mailPrefs() {
+        try {
+            MasterKey mk = new MasterKey.Builder(getContext()).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build();
+            return EncryptedSharedPreferences.create(getContext(), "fox_mail_sicher", mk,
+                    EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+                    EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM);
+        } catch (Exception e) {
+            return getContext().getSharedPreferences("fox_mail", Context.MODE_PRIVATE);
+        }
+    }
+
+    @PluginMethod
+    public void mailSetPass(PluginCall call) {
+        String p = call.getString("pass", "");
+        mailPrefs().edit().putString("pass", p == null ? "" : p.replace(" ", "")).apply();
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void mailHasPass(PluginCall call) {
+        JSObject o = new JSObject();
+        String p = mailPrefs().getString("pass", "");
+        o.put("has", p != null && !p.isEmpty());
+        call.resolve(o);
+    }
+
+    @PluginMethod
+    public void sendMail(PluginCall call) {
+        new Thread(() -> {
+            try {
+                final String host = call.getString("host", "");
+                final int port = call.getInt("port", 465);
+                final String sec = call.getString("secure", "ssl");
+                final String user = call.getString("user", "");
+                final String pass = mailPrefs().getString("pass", "");
+                if (pass == null || pass.isEmpty()) {
+                    throw new Exception("Das App-Passwort fehlt (Einstellungen › E-Mail-Versand).");
+                }
+                Properties p = new Properties();
+                p.put("mail.smtp.host", host);
+                p.put("mail.smtp.port", String.valueOf(port));
+                p.put("mail.smtp.auth", "true");
+                p.put("mail.smtp.connectiontimeout", "20000");
+                p.put("mail.smtp.timeout", "40000");
+                p.put("mail.smtp.writetimeout", "40000");
+                if ("ssl".equals(sec)) {
+                    p.put("mail.smtp.ssl.enable", "true");
+                    p.put("mail.smtp.ssl.checkserveridentity", "true");
+                } else {
+                    p.put("mail.smtp.starttls.enable", "true");
+                    p.put("mail.smtp.starttls.required", "true");
+                }
+                Session s = Session.getInstance(p, new Authenticator() {
+                    @Override
+                    protected PasswordAuthentication getPasswordAuthentication() {
+                        return new PasswordAuthentication(user, pass);
+                    }
+                });
+                MimeMessage m = new MimeMessage(s);
+                m.setFrom(new InternetAddress(call.getString("from", user), call.getString("fromName", ""), "UTF-8"));
+                m.setRecipients(Message.RecipientType.TO, InternetAddress.parse(call.getString("to", ""), false));
+                String cc = call.getString("cc", "");
+                if (cc != null && !cc.isEmpty()) {
+                    m.setRecipients(Message.RecipientType.CC, InternetAddress.parse(cc, false));
+                }
+                String bcc = call.getString("bcc", "");
+                if (bcc != null && !bcc.isEmpty()) {
+                    m.setRecipients(Message.RecipientType.BCC, InternetAddress.parse(bcc, false));
+                }
+                m.setSubject(call.getString("subject", ""), "UTF-8");
+                m.setSentDate(new Date());
+                Multipart mp = new MimeMultipart();
+                MimeBodyPart tb = new MimeBodyPart();
+                tb.setText(call.getString("text", ""), "UTF-8");
+                mp.addBodyPart(tb);
+                com.getcapacitor.JSArray atts = call.getArray("attachments", new com.getcapacitor.JSArray());
+                for (int i = 0; i < atts.length(); i++) {
+                    org.json.JSONObject a = atts.getJSONObject(i);
+                    MimeBodyPart ap = new MimeBodyPart();
+                    byte[] data = Base64.decode(a.optString("data", ""), Base64.DEFAULT);
+                    ap.setDataHandler(new DataHandler(new ByteArrayDataSource(data, a.optString("mime", "application/pdf"))));
+                    ap.setFileName(MimeUtility.encodeText(a.optString("name", "Anhang.pdf"), "UTF-8", null));
+                    mp.addBodyPart(ap);
+                }
+                m.setContent(mp);
+                Transport.send(m);
+                call.resolve();
+            } catch (AuthenticationFailedException e) {
+                call.reject("Anmeldung abgelehnt – bitte E-Mail-Adresse und App-Passwort prüfen.");
+            } catch (Exception e) {
+                String msg = e.getMessage();
+                call.reject(msg == null ? "Senden fehlgeschlagen" : msg);
+            }
+        }).start();
     }
 
     // Vorschau in der App: Android zeichnet jede PDF-Seite als Bild (weisser Hintergrund).

@@ -163,10 +163,17 @@ if (!g.includes('text-recognition')) {
     'dependencies {\n' +
     "    implementation 'com.google.mlkit:text-recognition:16.0.1'\n" +
     "    implementation 'androidx.biometric:biometric:1.1.0'\n" +
-    "    implementation 'com.google.android.gms:play-services-auth:21.2.0'\n");
+    "    implementation 'com.google.android.gms:play-services-auth:21.2.0'\n" +
+    "    implementation 'com.sun.mail:android-mail:1.6.7'\n" +
+    "    implementation 'com.sun.mail:android-activation:1.6.7'\n" +
+    "    implementation 'androidx.security:security-crypto:1.1.0-alpha06'\n");
   if (g2 === g) fail('dependencies { } in build.gradle nicht gefunden');
   g = g2;
   console.log('Texterkennung eingetragen');
+}
+if (!g.includes('META-INF/NOTICE.md')) {
+  // E-Mail-Bibliothek bringt doppelte Lizenzdateien mit – beim Packen weglassen
+  g = g.replace(/^android\s*\{\s*\n/m, "android {\n    packagingOptions {\n        resources {\n            excludes += ['META-INF/NOTICE.md', 'META-INF/LICENSE.md', 'META-INF/NOTICE.txt', 'META-INF/LICENSE.txt']\n        }\n    }\n");
 }
 fs.writeFileSync(gradle, g);
 

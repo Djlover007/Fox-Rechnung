@@ -1,5 +1,5 @@
 // Fox Rechnung für Windows (Electron). Lädt dieselbe Oberfläche wie die Android-App.
-const { app, BrowserWindow, ipcMain, shell, Menu } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, Menu, safeStorage } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -114,6 +114,37 @@ ipcMain.handle('fr:gfetch', async (e, o) => {
   if (!/^https:\/\/www\.googleapis\.com\//.test(o.url)) throw new Error('nicht erlaubt');
   const r = await fetch(o.url, { method: o.method || 'GET', headers: o.headers || {}, body: o.body });
   return { status: r.status, text: await r.text() };
+});
+
+// ---------- E-Mail direkt senden (SMTP); App-Passwort verschlüsselt (Windows-Benutzerkonto) ----------
+function mailFile() { return path.join(app.getPath('userData'), 'mail-pass.bin'); }
+function mailPass() {
+  try {
+    const b = fs.readFileSync(mailFile());
+    return safeStorage.isEncryptionAvailable() ? safeStorage.decryptString(b) : b.toString('utf8');
+  } catch (e) { return ''; }
+}
+ipcMain.handle('fr:mailpass', (e, p) => {
+  const v = String(p || '').replace(/\s+/g, '');
+  fs.writeFileSync(mailFile(), safeStorage.isEncryptionAvailable() ? safeStorage.encryptString(v) : Buffer.from(v));
+  return true;
+});
+ipcMain.handle('fr:mailhas', () => ({ has: !!mailPass() }));
+ipcMain.handle('fr:mail', async (e, o) => {
+  const pass = mailPass();
+  if (!pass) throw new Error('Das App-Passwort fehlt (Einstellungen › E-Mail-Versand).');
+  const nodemailer = require('nodemailer');
+  const t = nodemailer.createTransport({ host: o.host, port: +o.port || 465, secure: o.secure === 'ssl', requireTLS: o.secure !== 'ssl',
+    auth: { user: o.user, pass }, connectionTimeout: 20000, socketTimeout: 40000 });
+  try {
+    await t.sendMail({ from: { name: o.fromName || '', address: o.from || o.user }, to: o.to, cc: o.cc || undefined, bcc: o.bcc || undefined,
+      subject: o.subject || '', text: o.text || '',
+      attachments: (o.attachments || []).map((a) => ({ filename: a.name, content: Buffer.from(a.data || '', 'base64'), contentType: a.mime })) });
+  } catch (x) {
+    if (x && (x.code === 'EAUTH' || x.responseCode === 535)) throw new Error('Anmeldung abgelehnt – bitte E-Mail-Adresse und App-Passwort prüfen.');
+    throw x;
+  }
+  return true;
 });
 
 function createWindow() {
