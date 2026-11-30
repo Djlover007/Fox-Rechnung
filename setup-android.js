@@ -46,12 +46,13 @@ if (!xml.includes('<queries>')) {
     '        <intent><action android:name="android.intent.action.SEND" /><data android:mimeType="*/*" /></intent>\n' +
     '        <intent><action android:name="android.intent.action.VIEW" /><data android:scheme="https" /></intent>\n' +
     '        <intent><action android:name="android.speech.action.RECOGNIZE_SPEECH" /></intent>\n' +
+    '        <intent><action android:name="android.intent.action.PICK" /><data android:mimeType="vnd.android.cursor.dir/contact" /></intent>\n' +
     '    </queries>\n</manifest>');
 }
 // Fox Rechnung nur einmal offen; geteilte PDFs (z. B. aus Gmail) kommen in dieselbe App
 xml = xml.replace(/(<activity[^>]*?android:name="\.MainActivity"[^>]*?)android:launchMode="[^"]*"/, '$1android:launchMode="singleTask"');
 if (!/android:launchMode="singleTask"/.test(xml)) xml = xml.replace(/(<activity[^>]*?android:name="\.MainActivity")/, '$1\n            android:launchMode="singleTask"');
-for (const perm of ['android.permission.POST_NOTIFICATIONS', 'android.permission.RECEIVE_BOOT_COMPLETED']) {
+for (const perm of ['android.permission.POST_NOTIFICATIONS', 'android.permission.RECEIVE_BOOT_COMPLETED', 'android.permission.READ_CONTACTS']) {
   if (!xml.includes(perm)) xml = xml.replace('<application', '<uses-permission android:name="' + perm + '" />\n    <application');
 }
 if (!xml.includes('FoxWidget')) {

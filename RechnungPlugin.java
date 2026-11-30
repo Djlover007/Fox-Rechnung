@@ -5,6 +5,7 @@ import android.content.ActivityNotFoundException;
 import android.database.Cursor;
 import android.provider.OpenableColumns;
 import android.speech.RecognizerIntent;
+import android.provider.ContactsContract;
 import android.content.IntentSender;
 import com.google.android.gms.auth.api.identity.AuthorizationRequest;
 import com.google.android.gms.auth.api.identity.AuthorizationResult;
@@ -64,7 +65,8 @@ import java.io.OutputStream;
 
 // Fox Rechnung: PDFs und Exporte speichern, teilen (z. B. per E-Mail) und oeffnen.
 @CapacitorPlugin(name = "Rechnung", requestCodes = {7712}, permissions = {
-        @Permission(strings = {"android.permission.POST_NOTIFICATIONS"}, alias = "notifications")
+        @Permission(strings = {"android.permission.POST_NOTIFICATIONS"}, alias = "notifications"),
+        @Permission(strings = {"android.permission.READ_CONTACTS"}, alias = "contacts")
 })
 public class RechnungPlugin extends Plugin {
 
@@ -604,6 +606,79 @@ public class RechnungPlugin extends Plugin {
         } catch (Exception e) {
             c.reject("Google-Anmeldung abgebrochen");
         }
+    }
+
+    // ---------- Kontakt aus dem Telefonbuch ----------
+    @PluginMethod
+    public void pickContact(PluginCall call) {
+        if (getPermissionState("contacts") != PermissionState.GRANTED) {
+            requestPermissionForAlias("contacts", call, "contactsPerm");
+            return;
+        }
+        doPick(call);
+    }
+
+    @PermissionCallback
+    private void contactsPerm(PluginCall call) {
+        if (getPermissionState("contacts") == PermissionState.GRANTED) {
+            doPick(call);
+        } else {
+            call.reject("Zugriff auf Kontakte wurde nicht erlaubt.");
+        }
+    }
+
+    private void doPick(PluginCall call) {
+        Intent i = new Intent(Intent.ACTION_PICK, ContactsContract.Contacts.CONTENT_URI);
+        try {
+            startActivityForResult(call, i, "contactResult");
+        } catch (ActivityNotFoundException e) {
+            call.reject("Keine Kontakte-App gefunden.");
+        }
+    }
+
+    @ActivityCallback
+    private void contactResult(PluginCall call, ActivityResult result) {
+        if (call == null) {
+            return;
+        }
+        JSObject o = new JSObject();
+        if (result.getResultCode() != Activity.RESULT_OK || result.getData() == null || result.getData().getData() == null) {
+            call.resolve(o);
+            return;
+        }
+        ContentResolver cr = getContext().getContentResolver();
+        String id = null;
+        try (Cursor c = cr.query(result.getData().getData(), new String[]{ContactsContract.Contacts._ID, ContactsContract.Contacts.DISPLAY_NAME}, null, null, null)) {
+            if (c != null && c.moveToFirst()) {
+                id = c.getString(0);
+                o.put("name", c.getString(1));
+            }
+        } catch (Exception e) {
+            call.reject("Kontakt konnte nicht gelesen werden.");
+            return;
+        }
+        if (id != null) {
+            try (Cursor d = cr.query(ContactsContract.Data.CONTENT_URI, null, ContactsContract.Data.CONTACT_ID + "=?", new String[]{id}, null)) {
+                while (d != null && d.moveToNext()) {
+                    String mt = d.getString(d.getColumnIndexOrThrow(ContactsContract.Data.MIMETYPE));
+                    if (ContactsContract.CommonDataKinds.Email.CONTENT_ITEM_TYPE.equals(mt) && !o.has("email")) {
+                        o.put("email", d.getString(d.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Email.ADDRESS)));
+                    } else if (ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE.equals(mt) && !o.has("tel")) {
+                        o.put("tel", d.getString(d.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.NUMBER)));
+                    } else if (ContactsContract.CommonDataKinds.Organization.CONTENT_ITEM_TYPE.equals(mt) && !o.has("firma")) {
+                        o.put("firma", d.getString(d.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Organization.COMPANY)));
+                    } else if (ContactsContract.CommonDataKinds.StructuredPostal.CONTENT_ITEM_TYPE.equals(mt) && !o.has("str")) {
+                        o.put("str", d.getString(d.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.StructuredPostal.STREET)));
+                        o.put("plz", d.getString(d.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.StructuredPostal.POSTCODE)));
+                        o.put("ort", d.getString(d.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.StructuredPostal.CITY)));
+                        o.put("land", d.getString(d.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.StructuredPostal.COUNTRY)));
+                    }
+                }
+            } catch (Exception e) {
+                // Name reicht notfalls
+            }
+        }
+        call.resolve(o);
     }
 
     // Vorschau in der App: Android zeichnet jede PDF-Seite als Bild (weisser Hintergrund).
