@@ -60,4 +60,4 @@ document.addEventListener('click',function(e){
     case 'testlist':testSheet();break;
   }
 });
-if(!D.meta.introDone&&!D.docs.length)setTimeout(function(){if(!$('#sheet').classList.contains('open')){introI=0;introSheet();}},1300);
+if(!D.meta.introDone&&!D.docs.length)setTimeout(function(){if(!D.meta.introDone&&!D.docs.length&&!$('#sheet').classList.contains('open')){introI=0;introSheet();}},1300);

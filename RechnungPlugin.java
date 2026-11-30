@@ -6,6 +6,7 @@ import android.database.Cursor;
 import android.provider.OpenableColumns;
 import android.speech.RecognizerIntent;
 import android.provider.ContactsContract;
+import android.provider.CalendarContract;
 import android.content.IntentSender;
 import com.google.android.gms.auth.api.identity.AuthorizationRequest;
 import com.google.android.gms.auth.api.identity.AuthorizationResult;
@@ -679,6 +680,29 @@ public class RechnungPlugin extends Plugin {
             }
         }
         call.resolve(o);
+    }
+
+    // ---------- Termin in den Handy-Kalender ----------
+    @PluginMethod
+    public void addEvent(PluginCall call) {
+        Intent i = new Intent(Intent.ACTION_INSERT).setData(CalendarContract.Events.CONTENT_URI);
+        i.putExtra(CalendarContract.Events.TITLE, call.getString("title", "Termin"));
+        i.putExtra(CalendarContract.Events.EVENT_LOCATION, call.getString("location", ""));
+        i.putExtra(CalendarContract.Events.DESCRIPTION, call.getString("description", ""));
+        Double b = call.getDouble("begin");
+        Double e = call.getDouble("end");
+        if (b != null) {
+            i.putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, b.longValue());
+        }
+        if (e != null) {
+            i.putExtra(CalendarContract.EXTRA_EVENT_END_TIME, e.longValue());
+        }
+        try {
+            getActivity().startActivity(i);
+            call.resolve();
+        } catch (ActivityNotFoundException ex) {
+            call.reject("Keine Kalender-App gefunden.");
+        }
     }
 
     // Vorschau in der App: Android zeichnet jede PDF-Seite als Bild (weisser Hintergrund).

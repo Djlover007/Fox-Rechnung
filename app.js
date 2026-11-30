@@ -533,6 +533,7 @@ function stornoDoc(d){
 }
 
 /* ================= PDF ================= */
+function payLink(f,amount,nr){var u=String((f&&f.paylink)||'').trim();if(!/^https?:\/\//i.test(u)||amount<=0)return '';return u.replace(/\{betrag\}/g,(amount/100).toFixed(2)).replace(/\{nr\}/g,encodeURIComponent(nr||''));}
 function ppName(f){return String((f&&f.paypal)||'').trim().replace(/^https?:\/\//i,'').replace(/^(www\.)?paypal\.me\//i,'').replace(/\/.*$/,'').replace(/[^A-Za-z0-9_.-]/g,'');}
 function ppLink(f,amount){return 'https://paypal.me/'+ppName(f)+'/'+(amount/100).toFixed(2)+'EUR';}
 function giroPayload(f,amount,text){
@@ -680,18 +681,20 @@ function makePdf(d,mode){
   }
   function payBlock(amount,purpose){
     if(amount<=0)return;
-    var giro=D.set.giro&&F.iban,pp=ppName(F);
-    if(!giro&&!pp)return;
+    var giro=D.set.giro&&F.iban,pp=ppName(F),pl=payLink(F,amount,d.nr);
+    if(!giro&&!pp&&!pl)return;
     if(y>232)newPage();
     var qy=y,blocks=[];
     if(giro)blocks.push({qr:giroPayload(F,amount,purpose),t:t('Bezahlen mit GiroCode'),s:t('In der Banking-App scannen (Überweisung › Scannen). Betrag und Verwendungszweck sind schon eingetragen.')});
     if(pp)blocks.push({qr:ppLink(F,amount),t:t('Bezahlen mit PayPal'),s:(EN?'Scan with your phone camera or open: ':'Mit der Handy-Kamera scannen oder öffnen: ')+ppLink(F,amount).replace('https://','')+(EN?'. Please state the invoice number.':'. Bitte Rechnungsnummer angeben.')});
-    var colW=blocks.length>1?(RX-L)/2:(RX-L);
+    if(pl)blocks.push({qr:pl,t:EN?'Pay online (card)':'Online bezahlen (Karte)',s:EN?'Scan with your phone camera.':'Mit der Handy-Kamera scannen und mit Karte, Apple Pay oder Google Pay zahlen.'});
+    if(blocks.length>2){var SH=EN?['Scan in your banking app.','Scan with your phone camera.','Scan with your phone camera.']:['In der Banking-App: Überweisung › Scannen.','Mit der Handy-Kamera scannen.','Mit der Handy-Kamera scannen, mit Karte zahlen.'];blocks.forEach(function(b,i){b.s=SH[i]||b.s;});}
+    var colW=(RX-L)/blocks.length,qs=blocks.length>2?20:24;
     blocks.forEach(function(b,i){
       var x=L+i*colW;
-      try{drawQR(P,b.qr,x,qy,24);}catch(e){return;}
-      font(9.5,'bold');T(b.t,x+28,qy+5);
-      font(8.5,'normal',GR);P.splitTextToSize(b.s,colW-31).slice(0,4).forEach(function(l,j){T(l,x+28,qy+10+j*4);});
+      try{drawQR(P,b.qr,x,qy,qs);}catch(e){return;}
+      font(blocks.length>2?8.5:9.5,'bold');P.splitTextToSize(b.t,colW-qs-6).slice(0,2).forEach(function(l,j){T(l,x+qs+4,qy+5+j*4);});
+      font(blocks.length>2?7.5:8.5,'normal',GR);P.splitTextToSize(b.s,colW-qs-6).slice(0,5).forEach(function(l,j){T(l,x+qs+4,qy+(blocks.length>2?14:10)+j*3.6);});
     });
     y=qy+33;
   }
@@ -787,7 +790,7 @@ async function pvExternal(){
 function mailText(d,mode){
   var F=d.f||D.firm;
   return String(D.set.mail||DEF.mail).replace(/\{beleg\}/g,MT[mode]?'unsere '+MT[mode]+' zur Rechnung':({AN:'unser Angebot',AB:'unsere Auftragsbestätigung',LS:'unseren Lieferschein'}[d.typ]||(d.gs?'unsere Gutschrift':d.typ==='ST'?'die Stornorechnung':'die Rechnung')))
-    .replace(/\{paypal\}/g,ppName(F)?ppLink(F,calc(d).pay):'').replace(/\{nr\}/g,d.nr||'').replace(/\{name\}/g,F.inhaber||F.name||'').replace(/\{betrag\}/g,eur(calc(d).pay)).replace(/\{faellig\}/g,dDE(due(d)));
+    .replace(/\{bezahllink\}/g,payLink(F,calc(d).pay,d.nr)).replace(/\{paypal\}/g,ppName(F)?ppLink(F,calc(d).pay):'').replace(/\{nr\}/g,d.nr||'').replace(/\{name\}/g,F.inhaber||F.name||'').replace(/\{betrag\}/g,eur(calc(d).pay)).replace(/\{faellig\}/g,dDE(due(d)));
 }
 async function sharePdf(d,email,mode){
   try{
@@ -828,7 +831,7 @@ async function settingsSheet(){
 }
 var FF=[['name','Firmenname','text','z. B. Fox Service oder dein Name'],['inhaber','Inhaber','text','Vor- und Nachname'],['str','Straße und Hausnummer','text',''],['plz','PLZ','text',''],['ort','Ort','text',''],
   ['tel','Telefon','tel',''],['email','E-Mail','email',''],['web','Webseite','text','optional'],['stnr','Steuernummer','text','z. B. 61/123/45678'],['ustid','USt-IdNr.','text','falls vorhanden, z. B. DE123456789']];
-var BF=[['kontoinhaber','Kontoinhaber','text','wenn anders als Firmenname'],['iban','IBAN','text','DE..'],['bic','BIC','text','optional'],['bank','Bank','text','z. B. Kreissparkasse Esslingen-Nürtingen'],['paypal','PayPal.me-Name','text','z. B. maxmuster (von paypal.me/maxmuster)']];
+var BF=[['kontoinhaber','Kontoinhaber','text','wenn anders als Firmenname'],['iban','IBAN','text','DE..'],['bic','BIC','text','optional'],['bank','Bank','text','z. B. Kreissparkasse Esslingen-Nürtingen'],['paypal','PayPal.me-Name','text','z. B. maxmuster (von paypal.me/maxmuster)'],['paylink','Online-Bezahl-Link (optional)','text','z. B. von SumUp oder Stripe – {betrag} und {nr} werden ersetzt']];
 function formSheet(title,fields,obj,act,extra){
   var h='<h3>'+title+'</h3><div class="srow">';
   fields.forEach(function(f,i){
@@ -893,7 +896,7 @@ $('#fileIn').addEventListener('change',function(e){
     };rd.readAsDataURL(file);
   }else if(fileMode==='backup'){
     rd.onload=function(){
-      try{var j=JSON.parse(rd.result);if(!j||!Array.isArray(j.docs)||!j.set)throw new Error('Das ist keine Fox-Rechnung-Sicherung.');
+      try{var j=JSON.parse(rd.result);if(j&&j.fox==='enc'&&window.decryptBackup){decryptBackup(j);return;}if(!j||!Array.isArray(j.docs)||!j.set)throw new Error('Das ist keine Fox-Rechnung-Sicherung.');
         window._imp=j;
         openSheet('<h3>Sicherung laden?</h3><div class="srow"><b>'+j.docs.length+' Belege · '+(j.kunden||[]).length+' Kunden · '+(j.artikel||[]).length+' Artikel</b><small>Alles, was jetzt in der App ist, wird dadurch ersetzt.</small></div><button class="btn pri wide" data-act="imp-go">Ja, ersetzen</button><button class="btn wide" data-act="close">Abbrechen</button>');
       }catch(x){toast(errText(x),5000);}
