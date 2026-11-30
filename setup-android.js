@@ -23,7 +23,7 @@ const pkg = (fs.readFileSync(generated, 'utf8').match(/^\s*package\s+([\w.]+)\s*
 if (!pkg) fail('Paketname nicht lesbar');
 console.log('Android-Paket: ' + pkg);
 
-for (const f of ['MainActivity.java', 'RechnungPlugin.java', 'ReminderReceiver.java', 'UpdatePlugin.java']) {
+for (const f of ['MainActivity.java', 'RechnungPlugin.java', 'ReminderReceiver.java', 'FoxWidget.java', 'UpdatePlugin.java']) {
   const src = fs.readFileSync(f, 'utf8').replace(/^\s*package\s+[\w.]+\s*;/m, 'package ' + pkg + ';');
   fs.writeFileSync(path.join(dir, f), src);
   console.log('kopiert: ' + f);
@@ -53,6 +53,36 @@ xml = xml.replace(/(<activity[^>]*?android:name="\.MainActivity"[^>]*?)android:l
 if (!/android:launchMode="singleTask"/.test(xml)) xml = xml.replace(/(<activity[^>]*?android:name="\.MainActivity")/, '$1\n            android:launchMode="singleTask"');
 for (const perm of ['android.permission.POST_NOTIFICATIONS', 'android.permission.RECEIVE_BOOT_COMPLETED']) {
   if (!xml.includes(perm)) xml = xml.replace('<application', '<uses-permission android:name="' + perm + '" />\n    <application');
+}
+if (!xml.includes('FoxWidget')) {
+  xml = xml.replace('</application>',
+    '    <receiver android:name=".FoxWidget" android:exported="true" android:label="Fox Rechnung">\n' +
+    '            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>\n' +
+    '            <meta-data android:name="android.appwidget.provider" android:resource="@xml/fox_widget_info" />\n' +
+    '        </receiver>\n    </application>');
+  const res = path.join('android', 'app', 'src', 'main', 'res');
+  fs.mkdirSync(path.join(res, 'layout'), { recursive: true });
+  fs.mkdirSync(path.join(res, 'xml'), { recursive: true });
+  fs.mkdirSync(path.join(res, 'drawable'), { recursive: true });
+  fs.writeFileSync(path.join(res, 'drawable', 'fox_widget_bg.xml'),
+    '<?xml version="1.0" encoding="utf-8"?>\n<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">\n' +
+    '  <solid android:color="#FFF7F5F2" />\n  <corners android:radius="22dp" />\n  <stroke android:width="1dp" android:color="#22000000" />\n</shape>\n');
+  fs.writeFileSync(path.join(res, 'layout', 'fox_widget.xml'),
+    '<?xml version="1.0" encoding="utf-8"?>\n<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/fw_root"\n' +
+    '  android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical"\n' +
+    '  android:padding="14dp" android:background="@drawable/fox_widget_bg">\n' +
+    '  <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Fox Rechnung" android:textColor="#FFE66812" android:textSize="13sp" android:textStyle="bold" />\n' +
+    '  <TextView android:id="@+id/fw_offen" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="0,00 €" android:textColor="#FF17130F" android:textSize="26sp" android:textStyle="bold" />\n' +
+    '  <TextView android:id="@+id/fw_offen_l" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="offen" android:textColor="#FF6E6860" android:textSize="12sp" />\n' +
+    '  <TextView android:id="@+id/fw_ueber" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:text="" android:textColor="#FFBE2630" android:textSize="13sp" />\n' +
+    '  <TextView android:id="@+id/fw_ums" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="" android:textColor="#FF168052" android:textSize="13sp" />\n' +
+    '</LinearLayout>\n');
+  fs.writeFileSync(path.join(res, 'xml', 'fox_widget_info.xml'),
+    '<?xml version="1.0" encoding="utf-8"?>\n<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"\n' +
+    '  android:minWidth="180dp" android:minHeight="110dp" android:targetCellWidth="3" android:targetCellHeight="2"\n' +
+    '  android:updatePeriodMillis="0" android:initialLayout="@layout/fox_widget" android:resizeMode="horizontal|vertical"\n' +
+    '  android:widgetCategory="home_screen" android:description="@string/app_name" />\n');
+  console.log('Widget eingetragen');
 }
 if (!xml.includes('ReminderReceiver')) {
   xml = xml.replace('</application>',

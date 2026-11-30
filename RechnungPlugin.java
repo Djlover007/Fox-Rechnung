@@ -525,6 +525,25 @@ public class RechnungPlugin extends Plugin {
         call.resolve(o);
     }
 
+    // ---------- Widget-Daten ----------
+    @PluginMethod
+    public void widget(PluginCall call) {
+        try {
+            getContext().getSharedPreferences(FoxWidget.PREFS, Context.MODE_PRIVATE).edit()
+                    .putString("offen", call.getString("offen", ""))
+                    .putInt("offenN", call.getInt("offenN", 0))
+                    .putString("ueber", call.getString("ueber", ""))
+                    .putInt("ueberN", call.getInt("ueberN", 0))
+                    .putString("umsatz", call.getString("umsatz", ""))
+                    .putString("jahr", call.getString("jahr", ""))
+                    .apply();
+            FoxWidget.refresh(getContext());
+            call.resolve();
+        } catch (Exception e) {
+            call.reject(e.getMessage() == null ? "Widget fehlgeschlagen" : e.getMessage());
+        }
+    }
+
     // Vorschau in der App: Android zeichnet jede PDF-Seite als Bild (weisser Hintergrund).
     @PluginMethod
     public void render(PluginCall call) {
