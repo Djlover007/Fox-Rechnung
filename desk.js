@@ -64,7 +64,8 @@
     if(b.dataset.act==='desk-upd'){closeSheet();window.deskUpdate(true);}
     if(b.dataset.act==='desk-folder')F.openFolder();
   });
-  window.addEventListener('load',function(){
+  function onReady(f){if(document.readyState==='complete')setTimeout(f,0);else window.addEventListener('load',f);}
+  onReady(function(){
     var _es=window.extraSettings;
     window.extraSettings=function(){return sRow('desk-upd','Windows-Update','Version '+(F.build||'?')+' · Tippen zum Prüfen')+sRow('desk-folder','Ordner „Fox Rechnung“ öffnen','Dokumente › Fox Rechnung: PDFs, Belege, Sicherungen')+(_es?_es():'');};
     setTimeout(function(){window.deskUpdate(false);},4000);

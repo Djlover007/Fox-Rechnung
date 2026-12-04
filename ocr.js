@@ -142,6 +142,11 @@ function ocParse(pages){
   var sum=0;pos.forEach(function(x){sum+=x.tot;});
   var target=res.ku?res.gross:(res.net!=null?res.net:res.gross);
   if(pos.length&&target!=null&&Math.abs(sum-target)<0.03)res.posOk=true;
+  else if(pos.length&&target!=null){
+    /* Rabatt auf der Rechnung: Positionen minus Rabatt = Netto */
+    var disc=amtLabel(/rabatt|nachlass|discount/i,null);
+    if(disc!=null&&Math.abs(sum-Math.abs(disc)-target)<0.03){res.posOk=true;res.rabatt=Math.round(Math.abs(disc)/sum*10000)/100;}
+  }
   else if(pos.length&&!res.ku&&res.gross!=null&&Math.abs(sum-res.gross)<0.03){res.posOk=true;res.posBrutto=true;}
   var rate=res.ku?0:(res.rate!=null?res.rate:19);
   if(res.posOk){res.pos=pos.map(function(x){return {t:x.t||'Leistung',d:x.d,m:x.m,e:x.e||'',p:res.posBrutto&&rate?Math.round(x.p/(1+rate/100)*100)/100:x.p,u:rate};});}
@@ -180,7 +185,7 @@ async function ocrFile(f,idx,total){
     if(res.knr)k.nr=res.knr;else{D.seq.K=(D.seq.K||1000)+1;k.nr='K-'+D.seq.K;}D.kunden.push(k);}
   var nrDup=res.nr&&D.docs.some(function(x){return x.nr===res.nr&&x.status!=='entwurf';});
   var d={id:uid(),typ:'RE',alt:true,status:'entwurf',nr:res.nr,kundeId:k?k.id:'',datum:res.datum,leistung:res.leistung||res.datum,leistungBis:'',ziel:0,gueltig:0,
-    betreff:'',intro:'',outro:'',bezahltAm:'',kuAlt:res.ku,pos:res.pos,created:Date.now(),ocr:{miss:res.miss,gross:res.gross,dup:nrDup}};
+    betreff:'',intro:'',outro:'',bezahltAm:'',kuAlt:res.ku,rabatt:res.rabatt||0,pos:res.pos,created:Date.now(),ocr:{miss:res.miss,gross:res.gross,dup:nrDup}};
   try{var nm=safe((res.nr?res.nr+' ':'')+'Original '+(f.name||'').replace(/\.[a-z]+$/i,'')).slice(0,90)+(isPdf?'.pdf':(/png/i.test(f.type)?'.png':'.jpg'));
     var s=await R.saveFile({data:b64,name:nm,mime:isPdf?'application/pdf':(f.type||'image/jpeg'),folder:(res.datum||'').slice(0,4)||'Alt'});
     d.orig={uri:s.uri,path:s.path,name:nm,img:!isPdf};}catch(e){}

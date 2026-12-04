@@ -49,7 +49,7 @@ function mergeData(R2){
   }
   /* Cache neu, damit die übernommenen Einträge nicht als „geändert“ gelten */
   syncCache={};SYNC_COLS.forEach(function(c){(D[c]||[]).forEach(function(r){if(r&&r.id)syncCache[c+':'+r.id]=recStr(r);});});cfgCache=cfgStr();
-  localStorage.setItem('fr-data',JSON.stringify(D));
+  persist();
   return st;
 }
 function syncName(){return 'Fox-Rechnung-Abgleich '+(isNative()?'Handy':'PC')+' '+today()+'.json';}

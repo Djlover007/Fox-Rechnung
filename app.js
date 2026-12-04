@@ -36,10 +36,11 @@ var DEF={ku:true,ziel:14,gueltig:30,preRE:'RE-',preAN:'AN-',ust:19,giro:true,aut
   introLS:'Hiermit liefere ich Ihnen folgende Waren und Leistungen:',outroLS:'Bitte prüfen Sie die Lieferung. Die Rechnung erhalten Sie gesondert.',
   introGS:'Hiermit schreibe ich Ihnen folgende Beträge gut:',outroGS:'Der Betrag wird Ihnen auf Ihr Konto überwiesen.',
   mail:'Guten Tag,\n\nanbei erhalten Sie {beleg} {nr}.\n\nViele Grüße\n{name}'};
-var D=load('fr-data',null)||{};
+var D=(function(){try{if(window.__FR_DATA!==undefined)return window.__FR_DATA?JSON.parse(window.__FR_DATA):null;}catch(e){console.error(e);}return load('fr-data',null);})()||{};
 D.firm=D.firm||{};D.kunden=D.kunden||[];D.artikel=D.artikel||[];D.docs=D.docs||[];D.seq=D.seq||{};
 D.set=Object.assign({},DEF,D.set||{});
-function store(){try{if(window.beforeStore)beforeStore();localStorage.setItem('fr-data',JSON.stringify(D));if(window.afterStore)afterStore();return true;}catch(e){toast('Speicher voll! Logo verkleinern oder über Einstellungen › Daten eine Sicherung machen.',7000);return false;}}
+function persist(){var j=JSON.stringify(D);if(window.FoxStore)FoxStore.save(j);else localStorage.setItem('fr-data',j);return j.length;}
+function store(){try{if(window.beforeStore)beforeStore();persist();if(window.afterStore)afterStore();return true;}catch(e){toast('Speicher voll! Logo verkleinern oder über Einstellungen › Daten eine Sicherung machen.',7000);return false;}}
 var TYP={RE:'Rechnung',AN:'Angebot',ST:'Stornorechnung',AB:'Auftragsbestätigung',LS:'Lieferschein',GS:'Gutschrift'};
 function isOff(t){return t==='AN'||t==='AB'||t==='LS';}
 var NRL={AN:'Angebotsnr.',AB:'Auftragsnr.',LS:'Lieferscheinnr.'};

@@ -9,7 +9,27 @@ permissions:
   contents: write
 
 jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Testwerkzeug installieren
+        run: |
+          pip install playwright
+          python -m playwright install --with-deps chromium
+      - name: App testen (Einzeldateien)
+        run: python tests/app_test.py
+      - name: App testen (zusammengefasst)
+        run: |
+          mkdir -p /tmp/www && cp index.html *.js /tmp/www/ && rm /tmp/www/setup-android.js
+          node tools/bundle.js /tmp/www
+          python tests/app_test.py /tmp/www
+
   build:
+    needs: test
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -33,8 +53,9 @@ jobs:
             gradle-${{ runner.os }}-
       - name: Web-Dateien vorbereiten
         run: |
-          mkdir -p www && cp index.html www/index.html && for f in *.js; do case $f in setup-android.js|pdfjs*|desk.js) ;; *) cp "$f" www/;; esac; done
+          mkdir -p www && cp index.html www/index.html && for f in *.js; do case $f in setup-android.js|pdfjs*) ;; *) cp "$f" www/;; esac; done
           sed -i "s#__REPO__#${{ github.repository }}#" www/app.js
+          node tools/bundle.js www
       - run: npm install
       - run: npx cap add android
       - name: Fuchs-Icon erzeugen
@@ -87,6 +108,7 @@ jobs:
           cp index.html windows/app/
           for f in *.js; do case $f in setup-android.js) ;; *) cp "$f" windows/app/;; esac; done
           sed -i "s#__REPO__#${{ github.repository }}#" windows/app/app.js
+          node tools/bundle.js windows/app
           echo '{"build": "${{ github.run_number }}"}' > windows/build.json
       - name: Windows-App bauen
         working-directory: windows

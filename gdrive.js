@@ -32,7 +32,7 @@ async function gSync(opts){
     }
     if(window.beforeStore)beforeStore();
     var sig=gSig();
-    if(f&&!st&&sig===D.meta.gSig&&String(f.version)===String(D.meta.gVer||'')){D.meta.gLast=Date.now();try{localStorage.setItem('fr-data',JSON.stringify(D));}catch(e){}gStatus('Abgeglichen um '+new Date().toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'}));if(opts.interactive)toast('Google Drive: alles auf dem neuesten Stand.');GD.busy=false;return;}
+    if(f&&!st&&sig===D.meta.gSig&&String(f.version)===String(D.meta.gVer||'')){D.meta.gLast=Date.now();try{persist();}catch(e){}gStatus('Abgeglichen um '+new Date().toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'}));if(opts.interactive)toast('Google Drive: alles auf dem neuesten Stand.');GD.busy=false;return;}
     var body=JSON.stringify(D),res;
     if(f){res=JSON.parse(gOk(await gReq(tk,GUP+'/'+f.id+'?uploadType=media&fields=id,version',{method:'PATCH',headers:{'Content-Type':'application/json'},body:body}),'Hochladen').text);}
     else{
@@ -41,7 +41,7 @@ async function gSync(opts){
       res=JSON.parse(gOk(await gReq(tk,GUP+'?uploadType=multipart&fields=id,version',{method:'POST',headers:{'Content-Type':'multipart/related; boundary='+bd},body:mp}),'Anlegen').text);
     }
     D.meta.gVer=String(res.version||'');D.meta.gLast=Date.now();D.meta.gSig=sig;
-    try{localStorage.setItem('fr-data',JSON.stringify(D));}catch(e){}
+    try{persist();}catch(e){}
     if(st&&(st.neu||st.akt||st.weg||st.cfg)){if(view!=='edit')render();if(opts.interactive||st.neu||st.weg)toast('Google Drive: '+st.neu+' neu, '+st.akt+' aktualisiert, '+st.weg+' gelöscht.',4000);}
     else if(opts.interactive)toast('Google Drive: alles auf dem neuesten Stand.');
     gStatus('Abgeglichen um '+new Date().toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'}));
