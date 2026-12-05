@@ -13,12 +13,20 @@ function vgReady(){var s=smtp();return !!(R&&R.mailFetch&&s&&s.user&&mailHas);}
 function getVG(id){for(var i=0;i<D.vgTx.length;i++)if(D.vgTx[i].id===id)return D.vgTx[i];return null;}
 
 /* ---------- Mail lesen und verstehen ---------- */
+var VGINV=/[͏­؜ᅟᅠ឴឵᠎​-‏‪-‮⁠-⁤⁪-⁯ㅤ﻿ﾠ]/g;
 function vgHtmlText(h){
   if(!h)return '';
-  try{var d=new DOMParser().parseFromString(String(h).replace(/<(br|\/p|\/div|\/tr|\/h\d|\/li|\/table)[^>]*>/gi,'$&\n').replace(/<\/t[dh]>/gi,' $&'),'text/html');
-    d.querySelectorAll('style,script,head').forEach(function(x){x.remove();});return (d.body?d.body.textContent:'');}catch(e){return String(h).replace(/<[^>]+>/g,' ');}
+  try{
+    var d=new DOMParser().parseFromString(String(h),'text/html');
+    d.querySelectorAll('style,script,head,title,meta,link,img,svg,[hidden]').forEach(function(x){x.remove();});
+    d.querySelectorAll('[style]').forEach(function(x){if(/display\s*:\s*none|max-height\s*:\s*0|font-size\s*:\s*0|opacity\s*:\s*0/i.test(x.getAttribute('style')))x.remove();});
+    d.querySelectorAll('br').forEach(function(x){x.replaceWith('\n');});
+    d.querySelectorAll('p,div,tr,h1,h2,h3,h4,h5,h6,li,table,section').forEach(function(x){x.append('\n');});
+    d.querySelectorAll('td,th').forEach(function(x){x.append(' ');});
+    return d.body?d.body.textContent:'';
+  }catch(e){return String(h).replace(/<[^>]+>/g,' ');}
 }
-function vgClean(t){return String(t||'').replace(/\r/g,'').replace(/[ \t ]+/g,' ').replace(/\n\s*\n\s*\n+/g,'\n\n').trim();}
+function vgClean(t){return String(t||'').replace(VGINV,'').replace(/\r/g,'').replace(/https?:\/\/\S{60,}/g,'').replace(/[ \t   ]+/g,' ').replace(/ ?\n ?/g,'\n').replace(/\n{3,}/g,'\n\n').trim();}
 function vgNum(s){/* "1.234,50" / "1,234.50" / "95.00" → Cent */
   s=String(s).replace(/\s/g,'');
   if(/,\d{2}$/.test(s))s=s.replace(/\./g,'').replace(',','.');else s=s.replace(/,/g,'');
@@ -38,7 +46,7 @@ function vgAmtAfter(text,labels){
   return null;
 }
 function vgParse(m){
-  var text=vgClean(m.text&&m.text.trim().length>80?m.text:vgHtmlText(m.html)||m.text);
+  var text=vgClean(m.html?vgHtmlText(m.html):m.text);if(text.length<40&&m.text)text=vgClean(m.text);
   var sub=String(m.subject||''),all=sub+'\n'+text,typ='info';
   if(/auszahlung|zahlung (wurde |ist )?(gesendet|veranlasst|überwiesen|unterwegs)|payment (has been )?sent|payout|we('ve| have) paid you|geld (ist )?unterwegs/i.test(all))typ='auszahlung';
   if(/verkauft|verkaufsbestätigung|bestätigung (ihres|deines) verkaufs|ihre tickets wurden|deine tickets wurden|you('ve)? sold|sale confirm|your tickets (have )?sold|ticket(s)? sold/i.test(sub)||(typ==='info'&&/sie haben .* verkauft|du hast .* verkauft|you sold/i.test(text)))typ='verkauf';
@@ -59,6 +67,19 @@ function vgParse(m){
     betreff:sub.slice(0,200),from:String(m.from||'').slice(0,120),text:text.slice(0,8000),neu:true};
 }
 
+/* ---------- Original-Mail (HTML) lokal in IndexedDB, damit sie wie in Gmail aussieht ---------- */
+function vgDb(){return new Promise(function(ok,no){try{var r=indexedDB.open('fox-rechnung');r.onsuccess=function(){ok(r.result);};r.onerror=function(){no(r.error);};}catch(e){no(e);}});}
+async function vgHtmlPut(id,html){try{var db=await vgDb();await new Promise(function(ok){var tx=db.transaction('daten','readwrite');tx.objectStore('daten').put(html,'vgm:'+id);tx.oncomplete=ok;tx.onerror=ok;});return true;}catch(e){return false;}}
+async function vgHtmlGet(id){try{var db=await vgDb();return await new Promise(function(ok){var tx=db.transaction('daten','readonly'),q=tx.objectStore('daten').get('vgm:'+id);q.onsuccess=function(){ok(q.result||'');};q.onerror=function(){ok('');};});}catch(e){return '';}}
+function vgSafeHtml(h){
+  var d=new DOMParser().parseFromString(String(h),'text/html');
+  d.querySelectorAll('script,iframe,object,embed,form,meta[http-equiv],link[rel=import]').forEach(function(x){x.remove();});
+  d.querySelectorAll('*').forEach(function(x){for(var i=x.attributes.length-1;i>=0;i--){var a=x.attributes[i];if(/^on/i.test(a.name)||/^\s*javascript:/i.test(a.value))x.removeAttribute(a.name);}});
+  var b=d.createElement('base');b.target='_blank';d.head.prepend(b);
+  var st=d.createElement('style');st.textContent='body{margin:8px;font-family:Arial,sans-serif;word-wrap:break-word}img{max-width:100%;height:auto}table{max-width:100%!important}';d.head.append(st);
+  return '<!DOCTYPE html>'+d.documentElement.outerHTML;
+}
+
 /* ---------- Abruf ---------- */
 async function vgRun(o){
   o=o||{};if(VG.busy)return;
@@ -67,11 +88,16 @@ async function vgRun(o){
   var since=o.from||(D.vg.last?iso(new Date(new Date(D.vg.last+'T12:00:00').getTime()-5*864e5)):(+today().slice(0,4)-1)+'-01-01');
   if(!o.silent)openSheet('<h3>viagogo-Mails werden gesucht …</h3><div class="srow"><b><span class="spin"></span> Postfach '+esc(smtp().user)+'</b><small>Ab '+dDE(since)+'. Bei vielen Mails kann das eine Minute dauern.</small></div>');
   try{
-    var s=smtp(),skip=D.vgTx.map(function(t){return t.id;});
+    var old=D.vgTx.filter(function(t){return !t.h;}).map(function(t){return t.datum;}).sort()[0];
+    if(old&&old<since)since=old;
+    var s=smtp(),skip=D.vgTx.filter(function(t){return t.h;}).map(function(t){return t.id;});
     var r=await R.mailFetch({host:vgImapHost(),user:s.user,from:D.vg.from||'viagogo',since:since,max:300,skip:skip});
     var mails=(r&&r.mails)||[],neu=[];
     for(var i=0;i<mails.length;i++){
-      var t=vgParse(mails[i]);if(getVG(t.id))continue;
+      var t=vgParse(mails[i]),ex=getVG(t.id);
+      t.h=mails[i].html&&await vgHtmlPut(t.id,mails[i].html)?1:2;
+      if(ex){/* schon im Archiv: nur Text und Original auffrischen, Zuordnung bleibt */
+        ex.text=t.text;ex.h=t.h;if(ex.neu){ex.typ=t.typ;ex.c=t.c;ex.nr=t.nr;ex.event=t.event;ex.anz=t.anz;}else{if(!ex.nr)ex.nr=t.nr;if(!ex.event||/^\s*$/.test(ex.event))ex.event=t.event;}continue;}
       t.pdf=(mails[i].atts||[])[0]||null;/* nur bis zur Übernahme im Speicher, nicht im Archiv */
       neu.push(t);
     }
@@ -166,15 +192,16 @@ async function vgApply(){
 
 /* ---------- Beleg aus der Mail (PDF) ---------- */
 function vgPdfName(t){return safe('viagogo '+t.datum+' '+(VGT[t.typ]||'')+(t.nr?' '+t.nr:'')).slice(0,80)+'.pdf';}
+function vgPdfSafe(x){return String(x||'').replace(VGINV,'').replace(/[–—]/g,'-').replace(/[‘’]/g,"'").replace(/[“”„]/g,'"').replace(/…/g,'...').replace(/[^\n\x20-\x7e -ÿ€]/g,'').replace(/[^\S\n]+/g,' ');}
 function vgMailPdf(t){
   var P=new window.jspdf.jsPDF({unit:'mm',format:'a4',compress:true}),L=20,W=170,y=20;
   P.setFont('helvetica','bold');P.setFontSize(16);P.setTextColor(60,140,40);P.text('viagogo',L,y);
   P.setFontSize(11);P.setTextColor(40,40,40);P.text(VGT[t.typ]||'E-Mail',L+W,y,{align:'right'});y+=8;
   P.setFont('helvetica','normal');P.setFontSize(9);P.setTextColor(100,100,100);
   [['Von',t.from],['Datum',dDE(t.datum)+(t.zeit?', '+t.zeit+' Uhr':'')],['Betreff',t.betreff],['Nummer',t.nr],['Betrag',t.c?money(t.c)+' '+(t.cur==='EUR'?'€':t.cur):'']].forEach(function(r){
-    if(!r[1])return;P.text(r[0]+':',L,y);var w=P.splitTextToSize(String(r[1]),W-25);P.setTextColor(30,30,30);P.text(w,L+25,y);P.setTextColor(100,100,100);y+=4.6*w.length;});
+    if(!r[1])return;P.text(r[0]+':',L,y);var w=P.splitTextToSize(vgPdfSafe(r[1]),W-25);P.setTextColor(30,30,30);P.text(w,L+25,y);P.setTextColor(100,100,100);y+=4.6*w.length;});
   y+=2;P.setDrawColor(210,210,210);P.line(L,y,L+W,y);y+=6;P.setFontSize(9.5);P.setTextColor(30,30,30);
-  var lines=P.splitTextToSize(String(t.text||'').replace(/[^\S\n]+/g,' ').replace(/[ -⁯←-⯿\ud800-\udfff]/g,''),W);
+  var lines=P.splitTextToSize(vgPdfSafe(t.text),W);
   lines.forEach(function(l){if(y>282){P.addPage();y=20;}P.text(l,L,y);y+=4.4;});
   P.setFontSize(7.5);P.setTextColor(140,140,140);P.text('Beleg aus der viagogo-E-Mail, erstellt von Fox Rechnung.',L,292);
   return P;
@@ -216,12 +243,20 @@ function vgTxSheet(id){
   if(d||a)h+='<button class="btn wide" data-act="vg-unlink">Zuordnung lösen</button>';
   openSheet(h);
 }
-function vgMailSheet(id){
+async function vgMailSheet(id,asText){
   var t=getVG(id);if(!t)return;
-  openSheet('<h3>'+esc(t.betreff||'viagogo-Mail')+'</h3><div class="srow"><small>'+esc(t.from)+' · '+dDE(t.datum)+'</small></div><div class="srow" style="white-space:pre-wrap;font-size:.86rem;max-height:60vh;overflow:auto">'+esc(t.text||'(kein Text)')+'</div>'+
-    (VG.M?'<button class="btn wide" data-act="vg-back">Zurück zur Prüfung</button>':'<button class="btn wide" data-act="vg-tx" data-id="'+esc(t.id)+'">Zurück</button>'));
+  var back=VG.M?'<button class="btn wide" data-act="vg-back">Zurück zur Prüfung</button>':'<button class="btn wide" data-act="vg-tx" data-id="'+esc(t.id)+'">Zurück</button>';
+  var html=asText?'':await vgHtmlGet(id);
+  var head='<h3>'+esc(t.betreff||'viagogo-Mail')+'</h3><div class="srow"><small>'+esc(t.from)+' · '+dDE(t.datum)+(t.zeit?', '+t.zeit+' Uhr':'')+'</small></div>';
+  if(html){
+    openSheet(head+'<iframe id="vgFrame" sandbox="allow-popups allow-popups-to-escape-sandbox allow-same-origin" referrerpolicy="no-referrer" style="width:100%;height:62vh;border:1px solid var(--line);border-radius:12px;background:#fff"></iframe>'+
+      '<button class="btn sm" data-act="vg-mailtext" data-id="'+esc(id)+'">Nur Text zeigen</button>'+back);
+    var f=$('#vgFrame');if(f)f.srcdoc=vgSafeHtml(html);
+  }else{
+    openSheet(head+'<div class="srow" style="white-space:pre-wrap;font-size:.88rem;line-height:1.45;max-height:62vh;overflow:auto;word-break:break-word">'+esc(t.text||'(kein Text)')+'</div>'+
+      (t.h===1?'<button class="btn sm" data-act="vg-mail" data-id="'+esc(id)+'">Original-Ansicht</button>':t.h?'':'<small class="hint">Für die Original-Ansicht einmal „Abrufen“ tippen – dann lädt die App die Mail neu.</small>')+back);
+  }
 }
-
 /* ---------- Einrichtung ---------- */
 async function vgSetSheet(){
   await mailCheck();
@@ -255,6 +290,7 @@ document.addEventListener('click',async function(e){
     case 'vg-y':VG.y=b.dataset.y;renderViagogo();break;
     case 'vg-tx':vgTxSheet(b.dataset.id);break;
     case 'vg-mail':vgMailSheet(b.dataset.id);break;
+    case 'vg-mailtext':vgMailSheet(b.dataset.id,true);break;
     case 'vg-one':{var t=getVG(VG.cur);if(!t)break;var v=impAmt($('#vgC').value);if(!isNaN(v))t.c=Math.abs(cents(v));t.typ=$('#vgT').value;delete t.neu;
       if(!t.c&&t.typ!=='info'){toast('Bitte den Betrag eintragen.');break;}
       if(t.typ==='kauf')await vgToAus(t);else if(t.typ==='verkauf')await vgToDoc(t);else if(t.typ==='auszahlung'){var n=vgPayout(t);toast(n?n+' Verkauf'+(n===1?'':'e')+' als bezahlt markiert.':'Kein offener viagogo-Verkauf mit diesem Betrag gefunden.',4500);}
