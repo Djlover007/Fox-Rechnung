@@ -725,6 +725,84 @@ public class RechnungPlugin extends Plugin {
         }
     }
 
+    // ---------- PayPal (REST-API): Secret verschlüsselt auf dem Gerät, Abfragen nur an api-m.paypal.com ----------
+    private String ppToken = null; private long ppExp = 0; private String ppKey = "";
+
+    @PluginMethod
+    public void ppSetSecret(PluginCall call) {
+        String p = call.getString("secret", "");
+        mailPrefs().edit().putString("pp_secret", p == null ? "" : p.trim()).apply();
+        ppToken = null;
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void ppHas(PluginCall call) {
+        JSObject o = new JSObject();
+        String p = mailPrefs().getString("pp_secret", "");
+        o.put("has", p != null && !p.isEmpty());
+        call.resolve(o);
+    }
+
+    private static String ppRead(java.net.HttpURLConnection c) throws Exception {
+        int code = c.getResponseCode();
+        java.io.InputStream in = code >= 400 ? c.getErrorStream() : c.getInputStream();
+        if (in == null) return "";
+        ByteArrayOutputStream bo = new ByteArrayOutputStream();
+        byte[] buf = new byte[16384]; int n;
+        while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
+        in.close();
+        return bo.toString("UTF-8");
+    }
+
+    @PluginMethod
+    public void ppApi(PluginCall call) {
+        new Thread(() -> {
+            try {
+                String clientId = call.getString("clientId", "").trim();
+                boolean sandbox = Boolean.TRUE.equals(call.getBoolean("sandbox", false));
+                String base = sandbox ? "https://api-m.sandbox.paypal.com" : "https://api-m.paypal.com";
+                String path = call.getString("path", "/");
+                if (!path.startsWith("/v")) throw new Exception("nicht erlaubt");
+                String secret = mailPrefs().getString("pp_secret", "");
+                if (clientId.isEmpty() || secret == null || secret.isEmpty()) throw new Exception("PayPal ist nicht verbunden (Client-ID oder Secret fehlt).");
+                String key = clientId + (sandbox ? "|s" : "|l");
+                if (ppToken == null || System.currentTimeMillis() > ppExp || !key.equals(ppKey)) {
+                    java.net.HttpURLConnection t = (java.net.HttpURLConnection) new java.net.URL(base + "/v1/oauth2/token").openConnection();
+                    t.setRequestMethod("POST"); t.setDoOutput(true); t.setConnectTimeout(20000); t.setReadTimeout(40000);
+                    t.setRequestProperty("Authorization", "Basic " + Base64.encodeToString((clientId + ":" + secret).getBytes("UTF-8"), Base64.NO_WRAP));
+                    t.setRequestProperty("Content-Type", "application/x-www-form-urlencoded");
+                    t.getOutputStream().write("grant_type=client_credentials".getBytes("UTF-8"));
+                    int tc = t.getResponseCode(); String tb = ppRead(t);
+                    if (tc != 200) {
+                        String msg = "PayPal-Anmeldung abgelehnt (" + tc + ")";
+                        try { JSONObject e = new JSONObject(tb); msg += ": " + e.optString("error_description", e.optString("error", "")); } catch (Exception ignore) { }
+                        throw new Exception(msg + ". Bitte Client-ID und Secret prüfen (Live, nicht Sandbox).");
+                    }
+                    JSONObject tj = new JSONObject(tb);
+                    ppToken = tj.getString("access_token");
+                    ppExp = System.currentTimeMillis() + (tj.optLong("expires_in", 3000) - 120) * 1000L;
+                    ppKey = key;
+                }
+                java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(base + path).openConnection();
+                String method = call.getString("method", "GET");
+                c.setRequestMethod(method); c.setConnectTimeout(20000); c.setReadTimeout(60000);
+                c.setRequestProperty("Authorization", "Bearer " + ppToken);
+                c.setRequestProperty("Content-Type", "application/json");
+                c.setRequestProperty("Accept", "application/json");
+                String body = call.getString("body", null);
+                if (body != null && !"GET".equals(method)) { c.setDoOutput(true); c.getOutputStream().write(body.getBytes("UTF-8")); }
+                int code = c.getResponseCode(); String text = ppRead(c);
+                if (code == 401) ppToken = null;
+                JSObject o = new JSObject();
+                o.put("status", code); o.put("text", text);
+                call.resolve(o);
+            } catch (Exception e) {
+                call.reject(e.getMessage() == null ? e.toString() : e.getMessage());
+            }
+        }).start();
+    }
+
     // ---------- E-Mail direkt senden (SMTP). App-Passwort verschlüsselt nur auf diesem Gerät ----------
     private android.content.SharedPreferences mailPrefs() {
         try {

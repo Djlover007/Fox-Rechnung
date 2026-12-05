@@ -67,6 +67,10 @@ async function buildZip(y,st){
   z.file('Rechnungen '+y+'.csv',csvFor(y));z.file('Ausgaben '+y+'.csv',ausCsv(y));
   if((D.fahrten||[]).length)z.file('Fahrtenbuch '+y+'.csv',fahrtenCsv(y));
   if((D.zeiten||[]).length)z.file('Zeiten '+y+'.csv',zeitenCsv(y));
+  if(window.ppCsvExport&&(D.ppTx||[]).some(function(t){return String(t.datum).slice(0,4)===y;})){
+    var pq=PP.q,pi=PP.intern;PP.q='';PP.intern=false;
+    try{var pl=ppList(y).filter(function(t){return !t.intern;}).slice().reverse();z.file('PayPal/PayPal '+y+'.csv',ppCsvExport(y));if(pl.length)z.file('PayPal/PayPal-Belege '+y+'.pdf',pdfB64(ppBelegPdf(pl)),{base64:true});}finally{PP.q=pq;PP.intern=pi;}
+  }
   z.file('DATEV/EXTF_Buchungsstapel_'+y+'.csv',datevCsv(y));
   var F=D.firm,e=euer(y);
   z.file('Liesmich.txt',['Jahrespaket '+y+' – '+(F.name||'')+(F.inhaber?' ('+F.inhaber+')':''),'Erstellt am '+dDE(today())+' mit Fox Rechnung.','',

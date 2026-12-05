@@ -43,6 +43,9 @@
     sendMail:function(o){return F.sendMail(o);},
     mailSetPass:function(o){return F.mailSetPass(o);},
     mailHasPass:function(){return F.mailHasPass();},
+    ppSetSecret:function(o){return F.ppSetSecret(o);},
+    ppHas:function(){return F.ppHas();},
+    ppApi:function(o){return F.ppApi(o);},
     addListener:function(){}
   }};
   /* Update für Windows: neue Version auf GitHub suchen und Download öffnen */

@@ -147,6 +147,38 @@ ipcMain.handle('fr:mail', async (e, o) => {
   return true;
 });
 
+// ---------- PayPal (REST-API): Secret verschlüsselt, Abfragen nur an api-m.paypal.com ----------
+function ppFile() { return path.join(app.getPath('userData'), 'paypal-secret.bin'); }
+function ppSecret() {
+  try { const b = fs.readFileSync(ppFile()); return safeStorage.isEncryptionAvailable() ? safeStorage.decryptString(b) : b.toString('utf8'); } catch (e) { return ''; }
+}
+let ppTok = null, ppExp = 0, ppKey = '';
+ipcMain.handle('fr:ppsecret', (e, p) => {
+  const v = String(p || '').trim();
+  fs.writeFileSync(ppFile(), safeStorage.isEncryptionAvailable() ? safeStorage.encryptString(v) : Buffer.from(v));
+  ppTok = null; return true;
+});
+ipcMain.handle('fr:pphas', () => ({ has: !!ppSecret() }));
+ipcMain.handle('fr:ppapi', async (e, o) => {
+  const clientId = String(o.clientId || '').trim(), secret = ppSecret();
+  const base = o.sandbox ? 'https://api-m.sandbox.paypal.com' : 'https://api-m.paypal.com';
+  if (!/^\/v\d/.test(o.path || '')) throw new Error('nicht erlaubt');
+  if (!clientId || !secret) throw new Error('PayPal ist nicht verbunden (Client-ID oder Secret fehlt).');
+  const key = clientId + (o.sandbox ? '|s' : '|l');
+  if (!ppTok || Date.now() > ppExp || key !== ppKey) {
+    const r = await fetch(base + '/v1/oauth2/token', { method: 'POST',
+      headers: { Authorization: 'Basic ' + Buffer.from(clientId + ':' + secret).toString('base64'), 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: 'grant_type=client_credentials' });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.access_token) throw new Error('PayPal-Anmeldung abgelehnt (' + r.status + '): ' + (j.error_description || j.error || '') + '. Bitte Client-ID und Secret prüfen (Live, nicht Sandbox).');
+    ppTok = j.access_token; ppExp = Date.now() + ((j.expires_in || 3000) - 120) * 1000; ppKey = key;
+  }
+  const r = await fetch(base + o.path, { method: o.method || 'GET', headers: { Authorization: 'Bearer ' + ppTok, 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: o.method && o.method !== 'GET' ? o.body : undefined });
+  if (r.status === 401) ppTok = null;
+  return { status: r.status, text: await r.text() };
+});
+
 function createWindow() {
   Menu.setApplicationMenu(null);
   const win = new BrowserWindow({

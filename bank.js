@@ -36,13 +36,8 @@ function bkRows(){
   });
   return out;
 }
-function bkMatch(){
-  var rows=bkRows();
-  if(!rows.length){bkMapSheet();toast('Keine Buchungen erkannt – bitte Spalten prüfen.',5000);return;}
-  var open=D.docs.filter(function(d){return d.typ==='RE'&&d.status==='offen';}),taken={},hits=[],rest=[],outs=[];
-  rows.forEach(function(r){
-    if(r.c<0){outs.push(r);return;}
-    var z=nrm(r.all),best=null,bs=0;
+function bkBest(r,open,taken){
+  var z=nrm(r.all),best=null,bs=0;
     open.forEach(function(d){
       if(taken[d.id])return;
       var c=calc(d),sk=skontoInfo(d),sc=0,why=[];
@@ -53,9 +48,19 @@ function bkMatch(){
       var k=kOf(d)||{},nm=nrm(k.firma||'')+' '+nrm(k.name||'');
       var toks=String((k.firma||'')+' '+(k.name||'')).toLowerCase().split(/[^a-zäöüß]+/).filter(function(t){return t.length>=4&&!/gmbh|firma|herr|frau/.test(t);});
       if(toks.some(function(t){return nrm(r.name+' '+r.zweck).indexOf(t)>=0;})){sc+=2;why.push('Name passt');}
+      if(r.email&&k.email&&String(r.email).toLowerCase()===String(k.email).toLowerCase()){sc+=3;why.push('E-Mail passt');}
       if(r.datum<d.datum)sc-=3;
       if(sc>bs){bs=sc;best={d:d,why:why};}
     });
+  return best?{best:best,sc:bs}:null;
+}
+function bkMatch(){
+  var rows=bkRows();
+  if(!rows.length){bkMapSheet();toast('Keine Buchungen erkannt – bitte Spalten prüfen.',5000);return;}
+  var open=D.docs.filter(function(d){return d.typ==='RE'&&d.status==='offen';}),taken={},hits=[],rest=[],outs=[];
+  rows.forEach(function(r){
+    if(r.c<0){outs.push(r);return;}
+    var b=bkBest(r,open,taken),best=b&&b.best,bs=b?b.sc:0;
     if(best&&bs>=5){taken[best.d.id]=1;hits.push({r:r,d:best.d,why:best.why,on:true});}else rest.push(r);
   });
   var have={};D.ausgaben.forEach(function(a){have[a.datum+'|'+a.c]=1;});

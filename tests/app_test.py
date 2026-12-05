@@ -29,6 +29,26 @@ window.pdfText=async function(b64){if(!window.pdfjsLib){await new Promise(functi
   var bs=atob(b64),u=new Uint8Array(bs.length);for(var i=0;i<bs.length;i++)u[i]=bs.charCodeAt(i);var pdf=await pdfjsLib.getDocument({data:u}).promise,t='';
   for(var n=1;n<=pdf.numPages;n++){var tc=await (await pdf.getPage(n)).getTextContent();t+=tc.items.map(function(x){return x.str;}).join(' ')+'\\n';}return {pages:pdf.numPages,text:t};};1"""
 
+
+PPMOCK = """window.__ppCalls=[];window.FoxDesk.ppHas=async function(){return {has:!!window.__ppSec};};window.FoxDesk.ppSetSecret=async function(s){window.__ppSec=s;};
+window.FoxDesk.ppApi=async function(o){window.__ppCalls.push(o.path);var y=new Date().getFullYear(),m=('0'+(new Date().getMonth()+1)).slice(-2);
+ function T(id,code,v,cur,name,mail,extra){return Object.assign({transaction_info:{transaction_id:id,transaction_event_code:code,transaction_initiation_date:y+'-'+m+'-01T10:15:00+0000',transaction_amount:{currency_code:cur||'EUR',value:v},transaction_status:'S'},payer_info:{email_address:mail||'',payer_name:{alternate_full_name:name||''}}},extra||{});}
+ if(o.path.indexOf('/v1/reporting/transactions')===0){
+   if(o.path.indexOf('page_size=1')>0)return {status:200,text:'{"transaction_details":[]}'};
+   if(window.__ppSeen)return {status:200,text:JSON.stringify({transaction_details:[],total_pages:1})};window.__ppSeen=1;
+   var a=T('IN1','T0011','297.50','EUR','Anna Müller','anna@mueller.de');a.transaction_info.fee_amount={currency_code:'EUR',value:'-5.98'};
+   var b=T('OUT1','T0006','-49.90','EUR','Bauhaus AG','shop@bauhaus.de',{cart_info:{item_details:[{item_name:'Akkuschrauber',item_quantity:'1',item_amount:{value:'49.90'}}]}});
+   var u=T('USD1','T0006','-10.00','USD','Envato','x@envato.com');
+   var f1=T('FX1','T0200','-9.20','EUR');f1.transaction_info.paypal_reference_id='USD1';
+   var f2=T('FX2','T0200','10.00','USD');f2.transaction_info.paypal_reference_id='USD1';
+   var bk=T('BANK1','T0300','49.90','EUR');
+   var pr=T('PRIV1','T0000','20.00','EUR','Peter Privat','peter@web.de');
+   return {status:200,text:JSON.stringify({transaction_details:[a,b,u,f1,f2,bk,pr],total_pages:1})};}
+ if(o.path.indexOf('/v2/invoicing/invoices?')===0)return {status:200,text:JSON.stringify({items:[{id:'INV2-AAA',status:'PAID'},{id:'INV2-DRAFT',status:'DRAFT'}],total_pages:1})};
+ if(o.path.indexOf('/v2/invoicing/invoices/INV2-AAA')===0)return {status:200,text:JSON.stringify({id:'INV2-AAA',status:'PAID',detail:{invoice_number:'PP-0007',invoice_date:y+'-'+m+'-02',currency_code:'EUR'},
+   primary_recipients:[{billing_info:{name:{full_name:'Klaus Kunde'},email_address:'klaus@kunde.de'}}],items:[{name:'Rasenmähen',quantity:'2',unit_amount:{value:'40.00'},unit_of_measure:'HOURS'}],amount:{value:'80.00'},payments:{transactions:[{payment_date:y+'-'+m+'-03'}]}})};
+ return {status:404,text:'{}'};};1"""
+
 async def newpage(b, url, desk=False, pre=None):
     ctx = await b.new_context(viewport={'width': 400, 'height': 860})
     if desk: await ctx.add_init_script(DESK)
@@ -120,8 +140,43 @@ async def run():
         x = await pg.evaluate("""(function(){D.kunden=[{id:'k1',nr:'K-1',name:'A',str:'S 1',plz:'12345',ort:'O',email:'a@b.de'}];var d={id:'x',typ:'RE',status:'offen',nr:'RE-1',kundeId:'k1',k:D.kunden[0],f:D.firm,ku:true,datum:'2026-11-01',leistung:'2026-11-01',ziel:14,pos:[{t:'A & <B>',m:1,e:'Std.',p:10,u:0}]};
           var xml=xrechnungXml(d),doc=new DOMParser().parseFromString(xml,'application/xml');return JSON.stringify({ok:!doc.querySelector('parsererror'),len:xml.length});})()""")
         check('XRechnung ist gültiges XML', json.loads(x)['ok'], x)
+
+        print('PayPal')
+        await pg.evaluate(PPMOCK)
+        r = await pg.evaluate("""(async()=>{D.set.ku=true;D.ausgaben=[];D.ppTx=[];D.kunden=[{id:'k1',nr:'K-1',firma:'Bäckerei Müller GmbH',name:'Anna Müller',email:'anna@mueller.de',str:'S 1',plz:'1',ort:'O'}];
+          D.docs=[{id:'po',typ:'RE',status:'offen',nr:'RE-2026-050',kundeId:'k1',ku:true,datum:'2026-01-01',ziel:14,pos:[{t:'A',m:1,p:297.5,u:0}]}];store();
+          await PP_setup();await ppRun({from:iso(new Date(Date.now()-20*864e5)),to:today()});
+          return JSON.stringify({n:D.ppTx.length,intern:D.ppTx.filter(t=>t.intern).length,neu:D.ppTx.filter(t=>t.neu&&!t.intern).length,usd:getPP('USD1').eur,inv:D.docs.filter(d=>d.pp).map(d=>[d.nr,d.status,calc(d).pay,kName(kOf(d))]),sheet:$('#sheet').innerText});})()""".replace('PP_setup()', "(async()=>{window.__ppSec='x';D.pp.clientId='cid';await ppCheckHas();})()"))
+        r = json.loads(r)
+        check('PayPal: Abruf archiviert alles', r['n'] == 7 and r['intern'] == 3 and r['neu'] == 4, r)
+        check('PayPal: Fremdwährung in Euro', r['usd'] == -920, r['usd'])
+        check('PayPal-Rechnung übernommen', r['inv'] == [['PP-0007', 'bezahlt', 8000, 'Klaus Kunde']], r['inv'])
+        m = await pg.evaluate("""(async()=>{ppMatch();var M=PP.M;var o={hits:M.hits.map(x=>x.d.nr),outs:M.outs.length,rest:M.rest.length,fees:M.fees.map(f=>f.c)};
+          M.outs.forEach(x=>x.on=true);await ppApply();
+          o.paid=getDoc('po').status;o.aus=D.ausgaben.map(a=>[a.lieferant,a.c,a.zart,!!a.orig]).sort();o.left=D.ppTx.filter(t=>t.neu).length;o.link=getPP('IN1').doc;return JSON.stringify(o);})()""")
+        m = json.loads(m)
+        check('PayPal: Zahlung zur Rechnung', m['hits'] == ['RE-2026-050'] and m['paid'] == 'bezahlt' and m['link'] == 'po', m)
+        check('PayPal: Ausgaben mit Beleg', m['aus'] == [['Bauhaus AG', 4990, 'paypal', True], ['Envato', 920, 'paypal', True], ['PayPal (Gebühren)', 598, 'paypal', False]] and m['left'] == 0, m)
+        t = await pg.evaluate("(async()=>JSON.stringify(await pdfText(pdfB64(ppBelegPdf([getPP('OUT1')])))))()")
+        t = json.loads(t)['text']
+        check('PayPal-Beleg PDF', all(x in t for x in ['PayPal', 'Bauhaus AG', 'OUT1', 'Akkuschrauber', '-49,90']), t[:300])
+        c = await pg.evaluate("""(function(){var r={name:'x.csv',head:['Datum','Uhrzeit','Zeitzone','Name','Typ','Status','Währung','Brutto','Gebühr','Netto','Absender E-Mail-Adresse','Empfänger E-Mail-Adresse','Transaktionscode','Artikelbezeichnung','Zugehöriger Transaktionscode','Rechnungsnummer','Hinweis'],
+          rows:[['15.11.2026','09:12:00','MEZ','Amazon','Handyzahlung','Abgeschlossen','EUR','-23,99','0,00','-23,99','ich@x.de','amazon@x.de','CSV1','Kabel','','',''],
+                ['15.11.2026','09:12:00','MEZ','','Bankgutschrift auf PayPal-Konto','Abgeschlossen','EUR','23,99','0,00','23,99','','','CSV2','','CSV1','',''],
+                ['16.11.2026','10:00:00','MEZ','Kunde X','Zahlung erhalten','Abgeschlossen','EUR','50,00','-1,30','48,70','k@x.de','ich@x.de','CSV3','','','RE-1','Danke']]};
+          var l=ppCsvRows(r);var n=ppAdd(l);return JSON.stringify({n:n,a:l.map(t=>[t.id,t.c,t.fee,t.intern,t.email])});})()""")
+        c = json.loads(c)
+        check('PayPal-CSV lesen', c['n'] == 3 and c['a'] == [['CSV1', -2399, 0, False, 'amazon@x.de'], ['CSV2', 2399, 0, True, ''], ['CSV3', 5000, -130, False, 'k@x.de']], c)
+        await pg.evaluate("go('paypal')"); await pg.wait_for_timeout(200)
+        v = await pg.inner_text('#main')
+        check('PayPal-Archiv Ansicht', 'Bauhaus AG' in v and 'neue Zahlung' in v and 'Erhalten' in v, v[:300])
+        await pg.evaluate("ppTxSheet('OUT1')"); await pg.wait_for_timeout(150)
+        check('PayPal-Detail', 'Ausgabe öffnen' in await pg.inner_text('#sheet'))
+        await pg.evaluate("closeSheet();ppSetSheet()"); await pg.wait_for_timeout(300)
+        check('PayPal-Einrichtung', 'Transaction Search' in await pg.inner_text('#sheet'))
+        await pg.evaluate("closeSheet()")
         print('Oberfläche')
-        for v in ['home', 'docs', 'ausgaben', 'kunden', 'artikel', 'zeiten', 'fahrten', 'statistik', 'kalender']:
+        for v in ['home', 'docs', 'ausgaben', 'kunden', 'artikel', 'zeiten', 'fahrten', 'statistik', 'kalender', 'paypal']:
             await pg.evaluate("go('%s')" % v); await pg.wait_for_timeout(120)
             ok = await pg.evaluate("document.querySelector('#main').innerText.length>10")
             check('Ansicht ' + v, ok)
@@ -130,10 +185,11 @@ async def run():
         check('Keine Fehler (App)', not errs, errs)
         await ctx.close(); await b.close()
 
-try:
-    asyncio.run(run())
-except Exception:
-    traceback.print_exc(); results.append(('Testlauf', False, 'Absturz'))
-bad = [r for r in results if not r[1]]
-print('\n%d Tests, %d fehlgeschlagen' % (len(results), len(bad)))
-sys.exit(1 if bad else 0)
+if __name__ == '__main__':
+    try:
+        asyncio.run(run())
+    except Exception:
+        traceback.print_exc(); results.append(('Testlauf', False, 'Absturz'))
+    bad = [r for r in results if not r[1]]
+    print('\n%d Tests, %d fehlgeschlagen' % (len(results), len(bad)))
+    sys.exit(1 if bad else 0)

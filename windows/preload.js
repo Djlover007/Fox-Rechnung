@@ -16,5 +16,8 @@ contextBridge.exposeInMainWorld('FoxDesk', {
   gfetch: (o) => ipcRenderer.invoke('fr:gfetch', o),
   mailSetPass: (o) => ipcRenderer.invoke('fr:mailpass', o && o.pass),
   mailHasPass: () => ipcRenderer.invoke('fr:mailhas'),
-  sendMail: (o) => ipcRenderer.invoke('fr:mail', o)
+  sendMail: (o) => ipcRenderer.invoke('fr:mail', o),
+  ppSetSecret: (o) => ipcRenderer.invoke('fr:ppsecret', o && o.secret),
+  ppHas: () => ipcRenderer.invoke('fr:pphas'),
+  ppApi: (o) => ipcRenderer.invoke('fr:ppapi', o)
 });
