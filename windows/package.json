@@ -37,6 +37,8 @@
     }
   },
   "dependencies": {
-    "nodemailer": "^6.9.16"
+    "nodemailer": "^6.9.16",
+    "imapflow": "^1.0.170",
+    "mailparser": "^3.7.1"
   }
 }

@@ -725,6 +725,101 @@ public class RechnungPlugin extends Plugin {
         }
     }
 
+    // ---------- E-Mails lesen (IMAP), z. B. viagogo-Bestellungen und -Verkäufe; gleiches App-Passwort wie beim Senden ----------
+    private static void mailPart(javax.mail.Part p, StringBuilder text, StringBuilder html, com.getcapacitor.JSArray atts) throws Exception {
+        String disp = p.getDisposition(), fn = p.getFileName();
+        if (fn != null) { try { fn = MimeUtility.decodeText(fn); } catch (Exception ignore) { } }
+        if (p.isMimeType("multipart/*")) {
+            Multipart mp = (Multipart) p.getContent();
+            for (int i = 0; i < mp.getCount(); i++) mailPart(mp.getBodyPart(i), text, html, atts);
+        } else if (fn != null && (fn.toLowerCase().endsWith(".pdf") || p.isMimeType("application/pdf"))) {
+            if (p.getSize() < 4_000_000) {
+                java.io.InputStream in = p.getInputStream();
+                ByteArrayOutputStream bo = new ByteArrayOutputStream(); byte[] b = new byte[16384]; int n;
+                while ((n = in.read(b)) > 0) bo.write(b, 0, n);
+                JSObject a = new JSObject(); a.put("name", fn); a.put("mime", "application/pdf");
+                a.put("data", Base64.encodeToString(bo.toByteArray(), Base64.NO_WRAP)); atts.put(a);
+            }
+        } else if (javax.mail.Part.ATTACHMENT.equalsIgnoreCase(disp)) {
+            // andere Anhänge überspringen
+        } else if (p.isMimeType("text/plain")) {
+            if (text.length() < 60000) text.append(String.valueOf(p.getContent())).append("\n");
+        } else if (p.isMimeType("text/html")) {
+            if (html.length() < 200000) html.append(String.valueOf(p.getContent())).append("\n");
+        }
+    }
+
+    @PluginMethod
+    public void mailFetch(PluginCall call) {
+        new Thread(() -> {
+            javax.mail.Store st = null;
+            try {
+                final String host = call.getString("host", "");
+                final String user = call.getString("user", "");
+                final String pass = mailPrefs().getString("pass", "");
+                if (pass == null || pass.isEmpty()) throw new Exception("Das App-Passwort fehlt (Einstellungen › E-Mail-Versand).");
+                String from = call.getString("from", "viagogo");
+                String since = call.getString("since", "2000-01-01");
+                int max = call.getInt("max", 400);
+                java.util.Set<String> skip = new java.util.HashSet<>();
+                com.getcapacitor.JSArray sk = call.getArray("skip", new com.getcapacitor.JSArray());
+                for (int i = 0; i < sk.length(); i++) skip.add(sk.getString(i));
+                Properties p = new Properties();
+                p.put("mail.store.protocol", "imaps");
+                p.put("mail.imaps.host", host); p.put("mail.imaps.port", "993");
+                p.put("mail.imaps.ssl.checkserveridentity", "true");
+                p.put("mail.imaps.connectiontimeout", "20000"); p.put("mail.imaps.timeout", "60000");
+                Session s = Session.getInstance(p);
+                st = s.getStore("imaps");
+                st.connect(host, 993, user, pass);
+                // Gmail: „Alle Nachrichten“ (auch archivierte Mails), sonst Posteingang
+                javax.mail.Folder f = null;
+                try {
+                    for (javax.mail.Folder x : st.getDefaultFolder().list("*")) {
+                        if (x instanceof com.sun.mail.imap.IMAPFolder) {
+                            for (String a : ((com.sun.mail.imap.IMAPFolder) x).getAttributes()) if ("\\All".equalsIgnoreCase(a)) f = x;
+                        }
+                    }
+                } catch (Exception ignore) { }
+                if (f == null) f = st.getFolder("INBOX");
+                f.open(javax.mail.Folder.READ_ONLY);
+                java.text.SimpleDateFormat df = new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.GERMANY);
+                Date d0 = df.parse(since);
+                javax.mail.search.SearchTerm term = new javax.mail.search.AndTerm(new javax.mail.search.FromStringTerm(from),
+                        new javax.mail.search.ReceivedDateTerm(javax.mail.search.ComparisonTerm.GE, d0));
+                Message[] ms = f.search(term);
+                com.getcapacitor.JSArray out = new com.getcapacitor.JSArray();
+                int cnt = 0;
+                for (int i = ms.length - 1; i >= 0 && cnt < max; i--) {
+                    MimeMessage m = (MimeMessage) ms[i];
+                    String id = m.getMessageID();
+                    if (id == null) id = (m.getSentDate() == null ? "" : String.valueOf(m.getSentDate().getTime())) + "|" + m.getSubject();
+                    if (skip.contains(id)) continue;
+                    StringBuilder text = new StringBuilder(), html = new StringBuilder();
+                    com.getcapacitor.JSArray atts = new com.getcapacitor.JSArray();
+                    try { mailPart(m, text, html, atts); } catch (Exception ignore) { }
+                    JSObject o = new JSObject();
+                    Date dt = m.getReceivedDate() != null ? m.getReceivedDate() : m.getSentDate();
+                    o.put("id", id); o.put("date", dt == null ? 0 : dt.getTime());
+                    javax.mail.Address[] fa = m.getFrom();
+                    o.put("from", fa != null && fa.length > 0 ? MimeUtility.decodeText(fa[0].toString()) : "");
+                    o.put("subject", m.getSubject() == null ? "" : m.getSubject());
+                    o.put("text", text.toString()); o.put("html", html.toString()); o.put("atts", atts);
+                    out.put(o); cnt++;
+                }
+                JSObject r = new JSObject(); r.put("mails", out); r.put("total", ms.length); r.put("folder", f.getFullName());
+                f.close(false);
+                call.resolve(r);
+            } catch (AuthenticationFailedException e) {
+                call.reject("Anmeldung am Postfach abgelehnt – bitte E-Mail-Adresse und App-Passwort prüfen (Einstellungen › E-Mail-Versand).");
+            } catch (Exception e) {
+                call.reject(e.getMessage() == null ? e.toString() : e.getMessage());
+            } finally {
+                try { if (st != null) st.close(); } catch (Exception ignore) { }
+            }
+        }).start();
+    }
+
     // ---------- PayPal (REST-API): Secret verschlüsselt auf dem Gerät, Abfragen nur an api-m.paypal.com ----------
     private String ppToken = null; private long ppExp = 0; private String ppKey = "";
 

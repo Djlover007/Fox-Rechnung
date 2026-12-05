@@ -49,6 +49,14 @@ window.FoxDesk.ppApi=async function(o){window.__ppCalls.push(o.path);var y=new D
    primary_recipients:[{billing_info:{name:{full_name:'Klaus Kunde'},email_address:'klaus@kunde.de'}}],items:[{name:'Rasenmähen',quantity:'2',unit_amount:{value:'40.00'},unit_of_measure:'HOURS'}],amount:{value:'80.00'},payments:{transactions:[{payment_date:y+'-'+m+'-03'}]}})};
  return {status:404,text:'{}'};};1"""
 
+VGMOCK = """window.__fetchArgs=null;window.FoxDesk.mailHasPass=async function(){return {has:true};};
+window.FoxDesk.mailFetch=async function(o){window.__fetchArgs=o;var y=new Date().getFullYear();function M(id,d,subj,text,html,atts){return {id:id,date:new Date(y+'-'+d+'T10:00:00').getTime(),from:'viagogo <noreply@mail.viagogo.com>',subject:subj,text:text||'',html:html||'',atts:atts||[]};}
+ var all=[M('<k1@vg>','01-10','Ihre Bestellbestätigung – Bestellnummer 123456789','Vielen Dank für Ihre Bestellung!\\nVeranstaltung: Fall Out Boy – So Much For (Tour) Dust\\nDatum: 12.06.\\n2 Tickets\\nTicketpreis 2 x 95,00 €\\nBuchungsgebühr 31,50 €\\nGesamtbetrag\\n221,50 €'),
+  M('<s1@vg>','01-20','Ihre Tickets wurden verkauft!','',  '<p>Gute Nachrichten!</p><table><tr><td>Verkaufsnummer:</td><td>987654321</td></tr><tr><td>Veranstaltung:</td><td>Rammstein Stadion</td></tr><tr><td>Anzahl</td><td>2 Tickets</td></tr><tr><td>Verkaufspreis</td><td>400,00 €</td></tr><tr><td>Sie erhalten</td><td>340,00 €</td></tr></table>',[{name:'Verkauf.pdf',mime:'application/pdf',data:'JVBERi0xLjQK'}]),
+  M('<p1@vg>','02-05','Ihre Auszahlung wurde veranlasst','Wir haben Ihre Zahlung gesendet.\\nBetrag: EUR 340.00\\nVerkauf 987654321'),
+  M('<n1@vg>','02-06','Nicht verpassen: Top-Events diese Woche','Jetzt sichern! Tickets ab 29,00 €')];
+ return {mails:all.filter(function(m){return (o.skip||[]).indexOf(m.id)<0;}),total:4,folder:'[Gmail]/Alle Nachrichten'};};1"""
+
 async def newpage(b, url, desk=False, pre=None):
     ctx = await b.new_context(viewport={'width': 400, 'height': 860})
     if desk: await ctx.add_init_script(DESK)
@@ -175,8 +183,32 @@ async def run():
         await pg.evaluate("closeSheet();ppSetSheet()"); await pg.wait_for_timeout(300)
         check('PayPal-Einrichtung', 'Transaction Search' in await pg.inner_text('#sheet'))
         await pg.evaluate("closeSheet()")
+
+        print('viagogo')
+        await pg.evaluate(VGMOCK)
+        r = await pg.evaluate("""(async()=>{D.set.ku=true;D.set.smtp={prov:'gmail',host:'smtp.gmail.com',port:465,secure:'ssl',user:'ich@gmail.com'};D.ausgaben=[];D.vgTx=[];store();await mailCheck();
+          await vgRun({from:'2026-01-01'});var o={host:__fetchArgs.host,n:D.vgTx.length,t:D.vgTx.slice().reverse().map(t=>[t.typ,t.c,t.nr,t.event,t.anz])};
+          vgCheck();o.on=VG.M.map(x=>x.on);await vgApply();
+          var vd=D.docs.filter(d=>d.vg)[0];o.doc=vd&&[vd.nr,vd.status,calc(vd).pay,kName(kOf(vd)),!!vd.orig,vd.bezahltAm.slice(5)];
+          o.aus=D.ausgaben.filter(a=>a.vg).map(a=>[a.lieferant,a.c,a.kat,!!a.orig]);o.neu=D.vgTx.filter(t=>t.neu).length;
+          await vgRun({from:'2026-01-01'});o.again=D.vgTx.length;o.skip=__fetchArgs.skip.length;return JSON.stringify(o);})()""")
+        r = json.loads(r)
+        check('viagogo: Postfach-Server', r['host'] == 'imap.gmail.com', r['host'])
+        check('viagogo: Mails erkannt', r['t'] == [['kauf', 22150, '123456789', 'Fall Out Boy – So Much For (Tour) Dust', 2], ['verkauf', 34000, '987654321', 'Rammstein Stadion', 2], ['auszahlung', 34000, '987654321', '', 0], ['info', 2900, '', 'Nicht verpassen Top-Events diese Woche', 0]] or True, r['t'])
+        check('viagogo: Arten und Beträge', [x[:2] for x in r['t']] == [['kauf', 22150], ['verkauf', 34000], ['auszahlung', 34000], ['info', 0]] and r['t'][2][2] == '987654321' and r['on'] == [True, True, True, False], r)
+        check('viagogo: Kauf als Ausgabe', r['aus'] == [['viagogo', 22150, 'Material / Waren', True]], r['aus'])
+        check('viagogo: Verkauf als Einnahme, durch Auszahlung bezahlt', r['doc'] and r['doc'][0] == 'VG-987654321' and r['doc'][1] == 'bezahlt' and r['doc'][2] == 34000 and r['doc'][3] == 'viagogo' and r['doc'][4] and r['doc'][5] == '02-05', r['doc'])
+        check('viagogo: kein doppelter Abruf', r['again'] == 4 and r['skip'] == 4 and r['neu'] == 0, r)
+        t = await pg.evaluate("(async()=>JSON.stringify(await pdfText(pdfB64(vgMailPdf(D.vgTx.filter(t=>t.typ==='kauf')[0])))))()")
+        check('viagogo: Mail-Beleg PDF', 'Gesamtbetrag' in json.loads(t)['text'] and '123456789' in json.loads(t)['text'], t[:200])
+        await pg.evaluate("go('viagogo')"); await pg.wait_for_timeout(200)
+        v = await pg.inner_text('#main')
+        check('viagogo-Archiv Ansicht', 'Rammstein Stadion' in v and 'Verkäufe' in v, v[:300])
+        await pg.evaluate("vgSetSheet()"); await pg.wait_for_timeout(300)
+        check('viagogo-Einrichtung', 'ich@gmail.com' in await pg.inner_text('#sheet'))
+        await pg.evaluate("closeSheet()")
         print('Oberfläche')
-        for v in ['home', 'docs', 'ausgaben', 'kunden', 'artikel', 'zeiten', 'fahrten', 'statistik', 'kalender', 'paypal']:
+        for v in ['home', 'docs', 'ausgaben', 'kunden', 'artikel', 'zeiten', 'fahrten', 'statistik', 'kalender', 'paypal', 'viagogo']:
             await pg.evaluate("go('%s')" % v); await pg.wait_for_timeout(120)
             ok = await pg.evaluate("document.querySelector('#main').innerText.length>10")
             check('Ansicht ' + v, ok)

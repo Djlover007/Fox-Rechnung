@@ -147,6 +147,42 @@ ipcMain.handle('fr:mail', async (e, o) => {
   return true;
 });
 
+// ---------- E-Mails lesen (IMAP), z. B. viagogo; gleiches App-Passwort wie beim Senden ----------
+ipcMain.handle('fr:mailfetch', async (e, o) => {
+  const pass = mailPass();
+  if (!pass) throw new Error('Das App-Passwort fehlt (Einstellungen › E-Mail-Versand).');
+  const { ImapFlow } = require('imapflow');
+  const { simpleParser } = require('mailparser');
+  const c = new ImapFlow({ host: o.host, port: 993, secure: true, auth: { user: o.user, pass }, logger: false });
+  try { await c.connect(); } catch (x) {
+    if (x && (x.authenticationFailed || /auth/i.test(String(x.responseText || x.message)))) throw new Error('Anmeldung am Postfach abgelehnt – bitte E-Mail-Adresse und App-Passwort prüfen (Einstellungen › E-Mail-Versand).');
+    throw x;
+  }
+  try {
+    let box = 'INBOX';
+    try { const l = await c.list(); const all = l.find((b) => b.specialUse === '\\All'); if (all) box = all.path; } catch (x) { }
+    const lock = await c.getMailboxLock(box);
+    const out = []; const skip = new Set(o.skip || []);
+    try {
+      const uids = (await c.search({ from: o.from || 'viagogo', since: new Date((o.since || '2000-01-01') + 'T00:00:00') }, { uid: true })) || [];
+      uids.sort((a, b) => b - a);
+      for (const uid of uids) {
+        if (out.length >= (o.max || 400)) break;
+        const msg = await c.fetchOne(String(uid), { source: true, envelope: true }, { uid: true });
+        if (!msg) continue;
+        const id = (msg.envelope && msg.envelope.messageId) || String(uid);
+        if (skip.has(id)) continue;
+        const m = await simpleParser(msg.source);
+        out.push({ id, date: (m.date || new Date()).getTime(), from: m.from ? m.from.text : '', subject: m.subject || '',
+          text: String(m.text || '').slice(0, 60000), html: typeof m.html === 'string' ? m.html.slice(0, 200000) : '',
+          atts: (m.attachments || []).filter((a) => /pdf/i.test(a.contentType || '') || /\.pdf$/i.test(a.filename || '')).filter((a) => a.size < 4e6)
+            .map((a) => ({ name: a.filename || 'Anhang.pdf', mime: 'application/pdf', data: a.content.toString('base64') })) });
+      }
+      return { mails: out, total: uids.length, folder: box };
+    } finally { lock.release(); }
+  } finally { try { await c.logout(); } catch (x) { } }
+});
+
 // ---------- PayPal (REST-API): Secret verschlüsselt, Abfragen nur an api-m.paypal.com ----------
 function ppFile() { return path.join(app.getPath('userData'), 'paypal-secret.bin'); }
 function ppSecret() {

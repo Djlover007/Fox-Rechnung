@@ -4,7 +4,7 @@
       Beim ersten Start mit dieser Version ziehen die Daten aus dem alten Speicher (localStorage) automatisch um.
    2. Danach die App laden: als ein Paket (fox.bundle.js, im Build erzeugt) oder einzeln (Entwicklung). */
 (function(){
-  var SCRIPTS=['desk.js','app.js','import.js','ocr.js','extra.js','ausgaben.js','bank.js','erechnung.js','sync.js','mehr.js','design.js','voice.js','datev.js','gdrive.js','hilfe.js','plus.js','plus2.js','mail.js','paypal.js','drop.js'];
+  var SCRIPTS=['desk.js','app.js','import.js','ocr.js','extra.js','ausgaben.js','bank.js','erechnung.js','sync.js','mehr.js','design.js','voice.js','datev.js','gdrive.js','hilfe.js','plus.js','plus2.js','mail.js','paypal.js','viagogo.js','drop.js'];
   var DBN='fox-rechnung',ST='daten',KEY='fr-data';
   var dbP=null;
   function db(){

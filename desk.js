@@ -46,6 +46,7 @@
     ppSetSecret:function(o){return F.ppSetSecret(o);},
     ppHas:function(){return F.ppHas();},
     ppApi:function(o){return F.ppApi(o);},
+    mailFetch:function(o){return F.mailFetch(o);},
     addListener:function(){}
   }};
   /* Update für Windows: neue Version auf GitHub suchen und Download öffnen */
