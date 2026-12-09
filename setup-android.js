@@ -46,6 +46,7 @@ if (!xml.includes('<queries>')) {
     '        <intent><action android:name="android.intent.action.SEND" /><data android:mimeType="*/*" /></intent>\n' +
     '        <intent><action android:name="android.intent.action.VIEW" /><data android:scheme="https" /></intent>\n' +
     '        <intent><action android:name="android.speech.action.RECOGNIZE_SPEECH" /></intent>\n' +
+    '        <package android:name="de.foxpdf.app" />\n' +
     '        <intent><action android:name="android.intent.action.PICK" /><data android:mimeType="vnd.android.cursor.dir/contact" /></intent>\n' +
     '        <intent><action android:name="android.intent.action.INSERT" /><data android:mimeType="vnd.android.cursor.dir/event" /></intent>\n' +
     '    </queries>\n</manifest>');
@@ -96,7 +97,8 @@ if (!xml.includes('ReminderReceiver')) {
     '        </receiver>\n    </application>');
   console.log('Erinnerungen eingetragen');
 }
-if (!xml.includes('android.intent.action.SEND')) {
+// Achtung: <queries> enthaelt schon "action.SEND" – deshalb auf SEND_MULTIPLE pruefen
+if (!xml.includes('android.intent.action.SEND_MULTIPLE')) {
   const xml2 = xml.replace(/(<activity[^>]*?android:name="\.MainActivity"[\s\S]*?)(<\/activity>)/,
     '$1    <intent-filter>\n' +
     '                <action android:name="android.intent.action.SEND" />\n' +
@@ -115,6 +117,7 @@ if (!xml.includes('android.intent.action.SEND')) {
   xml = xml2;
   console.log('Teilen-Ziel eingetragen');
 }
+if (!xml.includes('android.intent.action.SEND_MULTIPLE')) fail('Teilen-Ziel fehlt im Manifest');
 if (!xml.includes('foxupdate')) {
   xml = xml.replace('</application>',
     '    <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.foxupdate" android:exported="false" android:grantUriPermissions="true">\n' +

@@ -765,7 +765,7 @@ async function openB64(b64,name,title,o){
   pv={d:o.d,mode:o.mode,orig:!!o.orig,b64:b64,name:name};
   var el=$('#pv');
   el.innerHTML='<div class="pvbar"><button class="ib" data-act="pvclose" aria-label="Schließen">'+ic('back')+'</button><b>'+esc(title)+'</b>'+
-    '<button class="ib" data-act="pvmail" aria-label="Per E-Mail">'+ic('mail')+'</button><button class="ib" data-act="pvshare" aria-label="Teilen">'+ic('share')+'</button><button class="ib" data-act="pvext" aria-label="In anderer App öffnen">'+ic('arrow')+'</button></div>'+
+    (isNative()&&!o.orig&&R&&R.toFoxPdf?'<button class="ib" data-act="pvfox" aria-label="In Fox PDF bearbeiten">'+ic('sign')+'</button>':'')+'<button class="ib" data-act="pvmail" aria-label="Per E-Mail">'+ic('mail')+'</button><button class="ib" data-act="pvshare" aria-label="Teilen">'+ic('share')+'</button><button class="ib" data-act="pvext" aria-label="In anderer App öffnen">'+ic('arrow')+'</button></div>'+
     '<div class="pvpages" id="pvp"><div class="pvwait"><span class="spin"></span> Vorschau wird erstellt …</div></div>';
   el.hidden=false;
   try{

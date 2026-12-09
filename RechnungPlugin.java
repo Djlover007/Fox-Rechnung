@@ -153,6 +153,13 @@ public class RechnungPlugin extends Plugin {
         if (uris.isEmpty()) {
             return out;
         }
+        String ret = null;
+        try {
+            ret = i.getStringExtra("de.foxpdf.RETURN"); // Rechnung kommt bearbeitet aus Fox PDF zurueck
+            i.removeExtra("de.foxpdf.RETURN");
+        } catch (Exception e) {
+            // egal
+        }
         i.setAction(Intent.ACTION_MAIN); // nur einmal verarbeiten
         ContentResolver cr = getContext().getContentResolver();
         for (Uri u : uris) {
@@ -188,6 +195,9 @@ public class RechnungPlugin extends Plugin {
                 f.put("name", name);
                 f.put("type", mime);
                 f.put("data", Base64.encodeToString(o.toByteArray(), Base64.NO_WRAP));
+                if (ret != null) {
+                    f.put("ret", ret);
+                }
                 out.put(f);
             } catch (Exception e) {
                 // Datei ueberspringen
@@ -1034,6 +1044,36 @@ public class RechnungPlugin extends Plugin {
     }
 
     // Oeffnet die Datei in einer passenden App (PDF-Anzeige).
+    // Rechnung in Fox PDF oeffnen (bearbeiten, unterschreiben) – kommt mit "Zurueck an Fox Rechnung" wieder
+    @PluginMethod
+    public void toFoxPdf(PluginCall call) {
+        try {
+            String name = call.getString("name", "Rechnung.pdf");
+            File f = cacheFile(name, bytes(call));
+            Uri u = shareUri(f);
+            Intent i = new Intent(Intent.ACTION_VIEW);
+            i.setDataAndType(u, "application/pdf");
+            i.setClipData(android.content.ClipData.newRawUri(name, u));
+            i.setClassName("de.foxpdf.app", "de.foxpdf.app.MainActivity");
+            i.putExtra("de.foxpdf.FROM", "de.foxrechnung.app");
+            String ret = call.getString("ret", "");
+            if (ret != null && !ret.isEmpty()) {
+                i.putExtra("de.foxpdf.RETURN", ret);
+            }
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+            JSObject r = new JSObject();
+            try {
+                getActivity().startActivity(i);
+                r.put("ok", true);
+            } catch (ActivityNotFoundException ex) {
+                r.put("ok", false);
+            }
+            call.resolve(r);
+        } catch (Exception e) {
+            call.reject(e.getMessage() == null ? "Öffnen fehlgeschlagen" : e.getMessage());
+        }
+    }
+
     @PluginMethod
     public void open(PluginCall call) {
         try {

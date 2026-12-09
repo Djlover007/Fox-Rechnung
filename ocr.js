@@ -218,6 +218,8 @@ $('#fileIn').addEventListener('change',function(e){
 async function takeShared(){
   if(!R||!R.getShared)return;
   try{var r=await R.getShared(),fs=(r&&r.files)||[];
+    var back=fs.filter(function(f){return f.ret;});fs=fs.filter(function(f){return !f.ret;});
+    if(back.length&&window.foxPdfBack)back.forEach(function(f){foxPdfBack(f);});
     if(fs.length)ocrMany(fs.map(function(f){return {name:f.name,type:f.type,b64:f.data};}));}catch(e){}
 }
 if(R&&R.addListener){try{R.addListener('shared',function(){takeShared();});}catch(e){}}
