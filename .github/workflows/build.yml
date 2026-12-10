@@ -83,6 +83,10 @@ jobs:
           cat notes.md
       - name: APK umbenennen
         run: cp android/app/build/outputs/apk/debug/app-debug.apk FoxRechnung.apk
+      - name: Mit neuem Schlüssel signieren
+        env:
+          FOX_SIGN_PASSWORD: ${{ secrets.FOX_SIGN_PASSWORD }}
+        run: bash signing/fox-sign.sh FoxRechnung.apk android/app/fox-debug.keystore android androiddebugkey signing/fox-rechnung-2026.p12
       - name: APK veröffentlichen
         uses: softprops/action-gh-release@v2
         with:
