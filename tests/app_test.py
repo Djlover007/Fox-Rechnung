@@ -218,6 +218,18 @@ async def run():
         await pg.evaluate("vgSetSheet()"); await pg.wait_for_timeout(300)
         check('viagogo-Einrichtung', 'ich@gmail.com' in await pg.inner_text('#sheet'))
         await pg.evaluate("closeSheet()")
+        print('E-Mail mit Bildern')
+        r = await pg.evaluate("""(async()=>{window.__sent=null;window.FoxDesk.sendMail=async function(o){window.__sent=o;return {};};
+          var c=document.createElement('canvas');c.width=40;c.height=30;var x=c.getContext('2d');x.fillStyle='#e60';x.fillRect(0,0,40,30);var img=c.toDataURL('image/jpeg',0.8);
+          var d={id:'mf',typ:'RE',status:'offen',nr:'RE-2026-077',kundeId:'k1',k:D.kunden[0],f:D.firm,ku:true,datum:today(),ziel:14,pos:[{t:'A',m:1,p:10,u:0}],fotos:[{id:'f1',img:img,datum:today(),text:'vorher'},{id:'f2',img:img,datum:today(),text:''}]};
+          D.docs.unshift(d);cur='mf';D.kunden[0].email='anna@mueller.de';
+          await sharePdf(d,true);await new Promise(r=>setTimeout(r,200));var box=$('#mcAtt').innerText;
+          MC.bilder.push({name:'Extra.jpg',mime:'image/jpeg',data:img.split(',')[1]});mcAtt();
+          await composeSend();var a=__sent?__sent.attachments:[];
+          return JSON.stringify({box:box,n:a.length,mimes:a.map(x=>x.mime),names:a.map(x=>x.name),to:__sent&&__sent.to});})()""")
+        r = json.loads(r)
+        check('E-Mail: Fotos vom Beleg angeboten', '2 Fotos vom Beleg' in r['box'], r)
+        check('E-Mail: Bilder kommen als Anhang mit', r['n'] == 4 and r['mimes'] == ['application/pdf', 'image/jpeg', 'image/jpeg', 'image/jpeg'] and r['to'] == 'anna@mueller.de' and 'Foto 1 vorher' in r['names'][1], r)
         print('Oberfläche')
         for v in ['home', 'docs', 'ausgaben', 'kunden', 'artikel', 'zeiten', 'fahrten', 'statistik', 'kalender', 'paypal', 'viagogo']:
             await pg.evaluate("go('%s')" % v); await pg.wait_for_timeout(120)

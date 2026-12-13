@@ -59,24 +59,63 @@ function mailCfg(){var s=smtp();return {host:s.host,port:s.port,secure:s.secure,
 /* ---------- Senden-Fenster ---------- */
 var MC=null;
 function composeSheet(o){
-  MC=o;
+  MC=o;o.attachments=o.attachments||[];o.bilder=o.bilder||[];
+  var fs=(o.doc&&o.doc.fotos)||[];if(o.fotosMit==null)o.fotosMit=fs.length>0;
   openSheet('<h3>'+esc(o.title||'E-Mail senden')+'</h3><div class="srow">'+
     '<label class="fl"><span>An</span><input type="email" id="mcTo" value="'+esc(o.to||'')+'" autocapitalize="off" placeholder="kunde@beispiel.de"></label>'+
     '<label class="fl"><span>Betreff</span><input type="text" id="mcSu" value="'+esc(o.subject||'')+'"></label>'+
     '<label class="fl"><span>Nachricht</span><textarea id="mcTx" style="min-height:140px">'+esc(o.text||'')+'</textarea></label>'+
-    (o.attachments||[]).map(function(a){return '<small>📎 '+esc(a.name)+' ('+mb(Math.round(a.data.length*0.75))+')</small>';}).join('')+'</div>'+
+    '<div id="mcAtt"></div></div>'+
     '<button class="btn pri wide" data-act="mc-send">'+ic('mail')+'Jetzt senden</button><button class="lnk" style="color:var(--muted)" data-act="mc-app">Doch lieber mit der Mail-App</button>');
+  mcAtt();
 }
+function mcAtt(){
+  var o=MC,el=$('#mcAtt');if(!o||!el)return;
+  var fs=(o.doc&&o.doc.fotos)||[],h='';
+  o.attachments.forEach(function(a){h+='<small>📎 '+esc(a.name)+' ('+mb(Math.round(a.data.length*0.75))+')</small>';});
+  if(fs.length)h+='<label class="srow line" style="gap:10px;padding:6px 0;border:0"><span style="flex:1">📷 '+fs.length+' Foto'+(fs.length===1?'':'s')+' vom Beleg anhängen</span><input type="checkbox" class="sw" id="mcFo"'+(o.fotosMit?' checked':'')+'></label>';
+  o.bilder.forEach(function(a,i){h+='<div class="row" style="gap:8px;align-items:center;margin-top:6px"><img src="data:'+a.mime+';base64,'+a.data+'" style="width:44px;height:44px;object-fit:cover;border-radius:8px" alt=""><small style="flex:1">'+esc(a.name)+' ('+mb(Math.round(a.data.length*0.75))+')</small><button class="btn sm" data-act="mc-bdel" data-i="'+i+'">'+ic('x')+'</button></div>';});
+  h+='<div class="g2" style="margin-top:8px"><button class="btn sm" data-act="mc-bild" data-cam="1">'+ic('plus')+'Foto machen</button><button class="btn sm" data-act="mc-bild">Bild anhängen</button></div>';
+  el.innerHTML=h;
+}
+async function mcFotos(){
+  /* Fotos vom Beleg: Original aus dem Speicher, sonst die Vorschau */
+  var o=MC,fs=(o.doc&&o.doc.fotos)||[],out=[];
+  for(var i=0;i<fs.length;i++){
+    var f=fs[i],b='';
+    try{if(R&&R.readUri&&f.uri)b=(await R.readUri({uri:f.uri})).data||'';}catch(e){}
+    if(b&&b.length>8e6)b='';
+    if(!b)b=String(f.img||'').replace(/^data:[^,]*,/,'');
+    if(b)out.push({name:safe((o.doc.nr||'Beleg')+' Foto '+(i+1)+(f.text?' '+f.text:'')).slice(0,70)+'.jpg',mime:'image/jpeg',data:b});
+  }
+  return out;
+}
+function mcPick(cam){fileMode='mcbild';var i=$('#fileIn');i.value='';i.multiple=!cam;i.accept='image/*';if(cam)i.setAttribute('capture','environment');else i.removeAttribute('capture');i.click();}
+$('#fileIn').addEventListener('change',async function(e){
+  if(fileMode!=='mcbild'||!MC)return;
+  var files=Array.prototype.slice.call(e.target.files||[]);e.target.removeAttribute('capture');e.target.multiple=false;
+  for(var i=0;i<files.length;i++){
+    try{var u=await shrink(files[i],1800,0.82);MC.bilder.push({name:safe(String(files[i].name||'Bild').replace(/\.[^.]+$/,'')||'Bild').slice(0,60)+'.jpg',mime:'image/jpeg',data:u.replace(/^data:[^,]*,/,'')});}
+    catch(x){toast(errText(x));}
+  }
+  mcAtt();
+});
 async function composeSend(){
   var o=MC;if(!o)return;
   var to=$('#mcTo').value.trim();if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to.split(/[,;]/)[0].trim())){toast('Bitte eine gültige E-Mail-Adresse eintragen.');return;}
   var btn=$('[data-act=mc-send]');btn.disabled=true;btn.innerHTML='<span class="spin"></span> Wird gesendet …';
   try{
-    await R.sendMail(Object.assign({},mailCfg(),{to:to,subject:$('#mcSu').value,text:$('#mcTx').value,attachments:o.attachments||[]}));
-    closeSheet();toast('✓ E-Mail an '+to+' gesendet.',5000);
+    var att=o.attachments.slice();
+    if(o.fotosMit&&$('#mcFo'))att=att.concat(await mcFotos());
+    att=att.concat(o.bilder);
+    var size=att.reduce(function(s,a){return s+a.data.length*0.75;},0);
+    if(size>24e6)throw new Error('Die Anhänge sind zusammen '+mb(Math.round(size))+' groß – mehr als die meisten Postfächer annehmen (ca. 25 MB). Bitte weniger Bilder anhängen.');
+    await R.sendMail(Object.assign({},mailCfg(),{to:to,subject:$('#mcSu').value,text:$('#mcTx').value,attachments:att}));
+    closeSheet();toast('✓ E-Mail an '+to+' gesendet'+(att.length>1?' ('+att.length+' Anhänge)':'')+'.',5000);
     if(o.onSent)o.onSent(to);
-  }catch(e){btn.disabled=false;btn.innerHTML=ic('mail')+'Nochmal versuchen';toast('Senden fehlgeschlagen: '+errText(e).slice(0,180),9000);}
+  }catch(e){btn.disabled=false;btn.innerHTML=ic('mail')+'Nochmal versuchen';toast('Senden fehlgeschlagen: '+errText(e).slice(0,220),9000);}
 }
+document.addEventListener('change',function(e){if(e.target.id==='mcFo'&&MC)MC.fotosMit=e.target.checked;});
 function logMail(d,to,art){d.mails=d.mails||[];d.mails.push({datum:today(),zeit:new Date().toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'}),an:to,art:art});store();if(view==='show')render();}
 
 /* „Per E-Mail“ → direkt senden */
@@ -88,7 +127,7 @@ function logMail(d,to,art){d.mails=d.mails||[];d.mails.push({datum:today(),zeit:
     if(!mode&&k.erech&&(d.typ==='RE'||d.typ==='ST')&&d.status!=='entwurf'&&typeof erChecks==='function'&&!erChecks(d).length)return erSend(d,'mail');
     var P=makePdf(d,mode),name=fileName(d,MF[mode]||'');
     composeSheet({title:(MT[mode]||docName(d))+' senden',to:k.email||'',subject:(MT[mode]?MT[mode]+' zur Rechnung ':docName(d)+' ')+(d.nr||'')+(F.name?' – '+F.name:''),text:mailText(d,mode),
-      attachments:[{name:name,mime:'application/pdf',data:pdfB64(P)}],onSent:function(to){logMail(d,to,MT[mode]||docName(d));},fallback:function(){orig(d,email,mode);}});
+      attachments:[{name:name,mime:'application/pdf',data:pdfB64(P)}],doc:mode?null:d,onSent:function(to){logMail(d,to,MT[mode]||docName(d));},fallback:function(){orig(d,email,mode);}});
   };
 })();
 (function(){
@@ -96,7 +135,7 @@ function logMail(d,to,art){d.mails=d.mails||[];d.mails.push({datum:today(),zeit:
   window.erSend=erSend=async function(d,how){
     if(how!=='mail'||!mailReady())return orig(d,how);
     try{toast('E-Rechnung wird erstellt …',2000);var b=await hybridPdfB64(d),k=kOf(d)||{},F=d.f||D.firm;
-      composeSheet({title:'E-Rechnung senden',to:k.email||'',subject:docName(d)+' '+d.nr+(F.name?' – '+F.name:''),text:mailText(d),attachments:[{name:fileName(d,''),mime:'application/pdf',data:b}],
+      composeSheet({title:'E-Rechnung senden',to:k.email||'',subject:docName(d)+' '+d.nr+(F.name?' – '+F.name:''),text:mailText(d),attachments:[{name:fileName(d,''),mime:'application/pdf',data:b}],doc:d,
         onSent:function(to){logMail(d,to,'E-Rechnung');},fallback:function(){orig(d,how);}});
     }catch(e){toast(errText(e));}
   };
@@ -153,6 +192,8 @@ document.addEventListener('click',function(e){
     case 'm-test':mailTest();break;
     case 'm-off':delete D.set.smtp;store();closeSheet();toast('Direkt-Versand ist aus.');break;
     case 'mc-send':composeSend();break;
+    case 'mc-bild':mcPick(!!b.dataset.cam);break;
+    case 'mc-bdel':if(MC){MC.bilder.splice(+b.dataset.i,1);mcAtt();}break;
     case 'mc-app':if(MC&&MC.fallback){closeSheet();MC.fallback();}else if(MC&&R&&R.share&&MC.attachments&&MC.attachments[0]){var a=MC.attachments[0];closeSheet();R.share({data:a.data,name:a.name,mime:a.mime,subject:$('#mcSu')?$('#mcSu').value:'',text:'',email:'',title:'Senden mit'});}break;
     case 'mail-now':if(d){closeSheet();sharePdf(d,true);}break;
     case 'zip-mail':zipMail();break;
