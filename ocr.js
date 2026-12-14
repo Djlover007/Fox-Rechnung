@@ -218,6 +218,7 @@ $('#fileIn').addEventListener('change',function(e){
 async function takeShared(){
   if(!R||!R.getShared)return;
   try{var r=await R.getShared(),fs=(r&&r.files)||[];
+    if(r&&r.dealz&&window.dealzImport)dealzImport(r.dealz);
     var back=fs.filter(function(f){return f.ret;});fs=fs.filter(function(f){return !f.ret;});
     if(back.length&&window.foxPdfBack)back.forEach(function(f){foxPdfBack(f);});
     if(fs.length)ocrMany(fs.map(function(f){return {name:f.name,type:f.type,b64:f.data};}));}catch(e){}
@@ -228,3 +229,26 @@ document.addEventListener('click',function(e){
   var b=e.target.closest('[data-act]');if(!b)return;
   if(b.dataset.act==='ocr-start')ocrStart();
 });
+
+/* Verkauf aus Fox Dealz → Rechnungsentwurf */
+window.dealzImport=function(raw){
+  try{
+    var x=JSON.parse(raw)||{};
+    var name=String((x.kunde&&x.kunde.name)||'').trim(),kid='';
+    if(name){
+      var low=name.toLowerCase();
+      var k=D.kunden.filter(function(k){return String(k.name||'').toLowerCase()===low||String(k.firma||'').toLowerCase()===low;})[0];
+      if(!k){k={id:uid(),name:name,firma:''};D.seq.K=(D.seq.K||1000)+1;k.nr='K-'+D.seq.K;D.kunden.push(k);}
+      kid=k.id;
+    }
+    newDoc('RE',kid);
+    var d=D.docs[0];
+    var ust=+D.set.ust||0,ku=!!D.set.ku;
+    d.pos=(x.pos||[]).map(function(p){var br=+p.p||0;return {t:String(p.t||''),d:String(p.d||''),m:+p.m||1,e:'Stück',p:ku?br:Math.round(br/(1+ust/100)*100)/100,u:ust};});
+    if(!d.pos.length)d.pos=[{t:'',d:'',m:1,e:'Stück',p:0,u:ust}];
+    if(x.betreff)d.betreff=String(x.betreff);
+    if(x.datum){d.leistung=String(x.datum);}
+    store();render();
+    toast('🦊 Rechnungsentwurf aus Fox Dealz angelegt'+(name?'':' – bitte Kunde wählen'));
+  }catch(e){toast('Fox Dealz: Daten konnten nicht gelesen werden');}
+};

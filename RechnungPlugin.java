@@ -93,12 +93,28 @@ public class RechnungPlugin extends Plugin {
 
     private static final String FOLDER = "Fox Rechnung";
     private JSArray pending = null;
+    private String pendingDealz = null;
+
+    /** Rechnungsdaten aus Fox Dealz (Text beginnt mit "FOXDEALZ:") */
+    private static String dealzOf(Intent i) {
+        try {
+            if (i == null || !Intent.ACTION_SEND.equals(i.getAction())) return null;
+            String t = i.getStringExtra(Intent.EXTRA_TEXT);
+            if (t == null || !t.startsWith("FOXDEALZ:")) return null;
+            i.setAction(Intent.ACTION_MAIN); // nur einmal verarbeiten
+            return t.substring(9);
+        } catch (Exception e) {
+            return null;
+        }
+    }
 
     // ---------- Teilen an Fox Rechnung (z. B. PDF-Anhang aus Gmail) ----------
     @Override
     public void load() {
         Activity a = getActivity();
         if (a != null) {
+            String dz = dealzOf(a.getIntent());
+            if (dz != null) pendingDealz = dz;
             JSArray f = filesOf(a.getIntent());
             if (f.length() > 0) {
                 pending = f;
@@ -109,6 +125,15 @@ public class RechnungPlugin extends Plugin {
     @Override
     protected void handleOnNewIntent(Intent intent) {
         super.handleOnNewIntent(intent);
+        String dz = dealzOf(intent);
+        if (dz != null) {
+            pendingDealz = dz;
+            JSObject o = new JSObject();
+            o.put("n", 0);
+            o.put("dealz", true);
+            notifyListeners("shared", o, true);
+            return;
+        }
         JSArray f = filesOf(intent);
         if (f.length() > 0) {
             pending = f;
@@ -123,6 +148,8 @@ public class RechnungPlugin extends Plugin {
         JSObject o = new JSObject();
         o.put("files", pending == null ? new JSArray() : pending);
         pending = null;
+        if (pendingDealz != null) o.put("dealz", pendingDealz);
+        pendingDealz = null;
         call.resolve(o);
     }
 
