@@ -9,6 +9,8 @@ edit(g, /^android\s*\{\s*\n/m, "android {\n    signingConfigs {\n        debug {
 edit(g, /^    buildTypes\s*\{\s*\n/m, '    buildTypes {\n        debug {\n            debuggable false\n        }\n');
 edit(g, /versionCode\s+\d+/, 'versionCode ' + n);
 edit(g, /versionName\s+"[^"]*"/, 'versionName "1.' + n + '"');
+edit(g, /^dependencies\s*\{\s*\n/m, "dependencies {\n    implementation 'androidx.biometric:biometric:1.1.0'\n");
+for (const f of fs.readdirSync('native')) fs.copyFileSync(path.join('native', f), path.join(app, 'src', 'main', 'java', 'de', 'foxlizenz', 'app', f));
 for (const d of fs.readdirSync('icons')) for (const f of fs.readdirSync(path.join('icons', d))) { fs.mkdirSync(path.join(res, d), { recursive: true }); fs.copyFileSync(path.join('icons', d, f), path.join(res, d, f)); }
 fs.writeFileSync(path.join(res, 'values', 'fox_colors.xml'), '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="fox_icon_bg">#111114</color>\n</resources>\n');
 const a = '<?xml version="1.0" encoding="utf-8"?>\n<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n    <background android:drawable="@color/fox_icon_bg"/>\n    <foreground android:drawable="@mipmap/ic_launcher_foreground"/>\n</adaptive-icon>\n';

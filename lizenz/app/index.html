@@ -26,12 +26,32 @@ var tt;function toast(s){$('t').textContent=s;$('t').className='on';clearTimeout
 function nat(p,m,o){var C=window.Capacitor;return C&&C.nativePromise&&C.isNativePlatform&&C.isNativePlatform()?C.nativePromise(p,m,o):Promise.reject(new Error('nur in der App'))}
 function copy(s){nat('Clipboard','write',{string:s}).catch(function(){return navigator.clipboard.writeText(s)}).then(function(){toast('Kopiert.')},function(){toast('Kopieren ging nicht. Bitte lange auf den Text tippen.')})}
 function share(s,t){nat('Share','share',{title:t,text:s,dialogTitle:t}).catch(function(e){if(!/cancel/i.test(String(e&&e.message)))copy(s)})}
+function hex(u){return Array.from(u,function(x){return x.toString(16).padStart(2,'0')}).join('')}
+function unhex(s){return Uint8Array.from(s.match(/../g).map(function(x){return parseInt(x,16)}))}
+var fing={can:false,on:false},fragt=false;
+async function fstat(){try{fing=await nat('FoxFinger','status',{})}catch(e){fing={can:false,on:false}}}
+/* Fingerabdruck öffnet den gemerkten Hauptschlüssel; Prüfung wie beim Passwort gegen den öffentlichen Code */
+async function finger(){
+  if(fragt||K)return;fragt=true;
+  try{var r=await nat('FoxFinger','load',{}),priv=unhex(r.value),d=FoxKey.device('probe');
+    if(FoxKey.verify(known(),'probe',d,FoxKey.sign(priv,'probe',d))){K={priv:priv,pub:known()};main()}
+    else{await nat('FoxFinger','off',{});await fstat();toast('Bitte einmal mit dem Passwort öffnen.');login()}
+  }catch(e){if(e&&e.code!=='ABBRUCH')toast(e.message||'Bitte nimm das Passwort.');if(e&&e.code==='WEG'){await fstat();login()}}
+  fragt=false;
+}
+async function fingerAn(){
+  if(fragt)return;fragt=true;
+  try{await nat('FoxFinger','save',{value:hex(K.priv)});toast('Fertig. Nächstes Mal reicht dein Finger.')}catch(e){if(!e||e.code!=='ABBRUCH')toast(e&&e.message||'Das ging nicht.')}
+  fragt=false;await fstat();frow();
+}
+async function fingerAus(){try{await nat('FoxFinger','off',{})}catch(e){}await fstat();frow();toast('Fingerabdruck ist aus.')}
+function frow(){var b=$('fi');if(!b)return;b.hidden=!fing.can;b.textContent=fing.on?'Fingerabdruck ausschalten':'Mit Fingerabdruck öffnen einschalten';b.className=fing.on?'':'p';b.onclick=fing.on?fingerAus:fingerAn}
 function known(){return OFFIZIELL||get('pub','')}
 function login(neu){
   K=null;$('app').hidden=true;$('app').style.display='none';$('login').hidden=false;var p=known();
-  $('login').innerHTML=p&&!neu?'<h2>Dein Fox-Passwort</h2><label>Passwort<input id="p1" type="password" autocomplete="off"></label><button class="p" id="go">Öffnen</button>'+(OFFIZIELL?'':'<button id="neu">Anderes Passwort verwenden</button>'):
+  $('login').innerHTML=p&&!neu?'<h2>Dein Fox-Passwort</h2><label>Passwort<input id="p1" type="password" autocomplete="off"></label><button class="p" id="go">Öffnen</button>'+(fing.on?'<button id="fg">Fingerabdruck</button>':'')+(OFFIZIELL?'':'<button id="neu">Anderes Passwort verwenden</button>'):
     '<h2>Fox-Passwort festlegen</h2><p>Aus diesem Passwort entsteht dein Hauptschlüssel. Löschst du die App aus Versehen, installierst du sie neu und gibst dasselbe Passwort wieder ein. Mehr brauchst du nicht.</p><p><b>Schreib es dir auf.</b> Niemand kann es dir zurückholen.</p><p class="m">Mindestens 14 Zeichen, am besten vier oder mehr zufällige Wörter. Nimm eins, das du sonst nirgends benutzt.</p><label>Passwort<input id="p1" type="password" autocomplete="off"></label><label>Passwort wiederholen<input id="p2" type="password" autocomplete="off"></label><label style="flex-direction:row;align-items:center;gap:10px"><input id="sh" type="checkbox" style="width:22px;height:22px">Passwort anzeigen</label><button class="p" id="go">Weiter</button>';
-  $('go').onclick=function(){open_(!!$('p2'))};if($('neu'))$('neu').onclick=function(){login(true)};
+  $('go').onclick=function(){open_(!!$('p2'))};if($('fg'))$('fg').onclick=finger;if($('neu'))$('neu').onclick=function(){login(true)};
   if($('sh'))$('sh').onchange=function(){$('p1').type=$('p2').type=this.checked?'text':'password'};
   $('login').onkeydown=function(e){if(e.key==='Enter')$('go').click()};
 }
@@ -46,10 +66,10 @@ async function open_(first){
 }
 function main(){
   $('login').hidden=true;$('login').innerHTML='';var A=$('app');A.hidden=false;A.style.display='flex';
-  A.innerHTML='<section><h2>Schlüssel erstellen</h2><label>App<select id="ap">'+APPS.map(function(x){return '<option value="'+x[0]+'">'+x[1]+'</option>'}).join('')+'</select></label><label>Gerätenummer<input id="dv" placeholder="XXXX-XXXX-XXXX" autocapitalize="characters" autocomplete="off" spellcheck="false"></label><label>Für wen oder welches Gerät<input id="nt" placeholder="z. B. mein Handy" maxlength="60"></label><button class="p" id="mk">Schlüssel erstellen</button><div id="out" hidden style="display:none;flex-direction:column;gap:10px"><textarea id="ky" rows="3" readonly aria-label="Lizenzschlüssel"></textarea><div class="g"><button id="cp">Kopieren</button><button id="sr">Senden</button></div></div></section>'+
+  A.innerHTML='<button id="fi" hidden></button><section><h2>Schlüssel erstellen</h2><label>App<select id="ap">'+APPS.map(function(x){return '<option value="'+x[0]+'">'+x[1]+'</option>'}).join('')+'</select></label><label>Gerätenummer<input id="dv" placeholder="XXXX-XXXX-XXXX" autocapitalize="characters" autocomplete="off" spellcheck="false"></label><label>Für wen oder welches Gerät<input id="nt" placeholder="z. B. mein Handy" maxlength="60"></label><button class="p" id="mk">Schlüssel erstellen</button><div id="out" hidden style="display:none;flex-direction:column;gap:10px"><textarea id="ky" rows="3" readonly aria-label="Lizenzschlüssel"></textarea><div class="g"><button id="cp">Kopieren</button><button id="sr">Senden</button></div></div></section>'+
     '<section><h2>Vergebene Schlüssel</h2><div id="li"></div></section>'+
     '<section><h2>Öffentlicher Code</h2><p class="m">Dieser Code kommt einmal in die Fox-Apps. Er ist nicht geheim, mit ihm kann niemand Schlüssel erstellen.</p><textarea id="pb" rows="2" readonly aria-label="Öffentlicher Code">'+K.pub+'</textarea><div class="g"><button id="c2">Kopieren</button><button id="s2">Senden</button></div></section><button id="lo">Sperren</button>';
-  $('mk').onclick=make;$('cp').onclick=function(){copy($('ky').value)};$('sr').onclick=function(){share($('ky').value,'Lizenzschlüssel')};$('c2').onclick=function(){copy(K.pub)};$('s2').onclick=function(){share(K.pub,'Öffentlicher Code')};$('lo').onclick=function(){login()};list();
+  frow();$('mk').onclick=make;$('cp').onclick=function(){copy($('ky').value)};$('sr').onclick=function(){share($('ky').value,'Lizenzschlüssel')};$('c2').onclick=function(){copy(K.pub)};$('s2').onclick=function(){share(K.pub,'Öffentlicher Code')};$('lo').onclick=function(){login()};list();
 }
 function show(k){$('ky').value=k;$('out').hidden=false;$('out').style.display='flex'}
 function make(){
@@ -62,6 +82,6 @@ function list(){
   var l=get('liste',[]);$('li').innerHTML=l.length?l.map(function(x,i){var n=(APPS.filter(function(y){return y[0]===x.a})[0]||[0,x.a])[1];return '<div class="r"><div><b>'+esc(n)+'</b><br><small>'+esc((x.n?x.n+' · ':'')+x.d+' · '+new Date(x.t).toLocaleDateString('de-DE'))+'</small></div><button data-i="'+i+'">Zeigen</button></div>'}).join(''):'<small>Noch keine. Die Liste liegt nur auf diesem Gerät.</small>';
   $('li').onclick=function(e){var i=e.target.dataset.i;if(i==null)return;var x=l[i];$('ap').value=x.a;$('dv').value=x.d;$('nt').value=x.n;show(FoxKey.sign(K.priv,x.a,x.d));$('ky').scrollIntoView({block:'center'})};
 }
-document.addEventListener('visibilitychange',function(){if(document.hidden)hid=Date.now();else if(K&&hid&&Date.now()-hid>120000)login()});
-login();
+document.addEventListener('visibilitychange',function(){if(document.hidden)hid=Date.now();else if(K&&hid&&Date.now()-hid>120000){login();if(fing.on)finger()}});
+fstat().then(function(){login();if(fing.on&&known())finger()});
 </script></body></html>
