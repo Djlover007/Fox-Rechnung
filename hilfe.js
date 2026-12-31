@@ -3,7 +3,7 @@
 D.meta.test=D.meta.test||{};
 var HILFE={
   home:['Start','Hier siehst du offene und überfällige Beträge, Umsatz und Gewinn. Über „Neue Rechnung“ oder 🎤 legst du los. Die Kacheln Zeiten, Fahrten und Statistik öffnen weitere Bereiche.'],
-  docs:['Belege','Alle Rechnungen, Angebote, Aufträge, Lieferscheine und Gutschriften. Oben filtern, antippen zum Öffnen. Alte Rechnungen: „PDF einlesen“, „Nachtragen“ oder „Importieren“. Zahlungen prüfen: „Kontoauszug abgleichen“.'],
+  docs:['Belege','Alle Rechnungen, Angebote, Aufträge, Lieferscheine und Gutschriften. Oben filtern, antippen zum Öffnen. Mit „Auswählen“ mehrere Rechnungen auf einmal als bezahlt markieren. Alte Rechnungen: „PDF einlesen“, „Nachtragen“ oder „Importieren“. Zahlungen prüfen: „Kontoauszug abgleichen“.'],
   ausgaben:['Ausgaben','Kassenbon fotografieren – Betrag, Datum und Laden werden erkannt. „Gewinn (EÜR)“ zeigt Einnahmen minus Ausgaben und erstellt das PDF für den Steuerberater. Feste Kosten wie Handyvertrag trägst du unter „Feste Kosten“ einmal ein.'],
   kunden:['Kunden','Kunden anlegen oder aus dem Telefonbuch übernehmen. Pro Kunde: eigener Stundensatz, Entfernung fürs Fahrtenbuch, Sprache der Belege und E-Rechnung.'],
   artikel:['Artikel','Leistungen, die du oft brauchst (z. B. Arbeitsstunde), mit Preis speichern. In der Rechnung per „Aus Artikeln“ einfügen.'],
