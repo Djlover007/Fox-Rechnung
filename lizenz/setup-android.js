@@ -1,7 +1,7 @@
 // Läuft nach "npx cap add android": Schutz, Signierschlüssel, Version und Icon eintragen.
 const fs = require('fs'), path = require('path');
 const app = path.join('android', 'app'), res = path.join(app, 'src', 'main', 'res');
-function edit(f, re, put) { const s = fs.readFileSync(f, 'utf8'), t = s.replace(re, put); if (s === t) { console.error('FEHLER: ' + re + ' fehlt in ' + f); process.exit(1); } fs.writeFileSync(f, t); }
+function edit(f, re, put) { const s = fs.readFileSync(f, 'utf8'), t = s.replace(re, put); if (!s.match(re)) { console.error('FEHLER: ' + re + ' fehlt in ' + f); process.exit(1); } fs.writeFileSync(f, t); }
 edit(path.join(app, 'src', 'main', 'AndroidManifest.xml'), /android:allowBackup="[^"]*"/, 'android:allowBackup="false"');
 fs.writeFileSync(path.join(app, 'fox-debug.keystore'), Buffer.from(fs.readFileSync('../fox-debug.keystore.b64', 'utf8').replace(/\s+/g, ''), 'base64'));
 const g = path.join(app, 'build.gradle'), n = process.env.BUILD_NUMBER || '1';
