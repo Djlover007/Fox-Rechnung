@@ -12,6 +12,6 @@ Rechnungen, Angebote und Buchhaltung für Kleinunternehmer – Android-App und W
 
 **Sicherheit:** App-Sperre (Fingerabdruck, am PC mit Passwort), wöchentliche verschlüsselte Sicherung, Abgleich Handy ↔ PC.
 
-**Lizenz:** `lizenz/` enthält die App „Fox Lizenz“ (Schlüssel für alle Fox-Apps erstellen). `foxkey.js` ist aus `lizenz/src/foxkey.js` gebaut (esbuild, @noble/curves 1.8.1). In `schutz.js` steht der öffentliche Code (`FOX_PUB`); solange er leer ist, ist die Abfrage aus.
+**Lizenz:** `lizenz/` enthält die App „Fox Lizenz“ (Schlüssel für alle Fox-Apps erstellen). `foxkey.js` ist aus `lizenz/src/foxkey.js` gebaut (esbuild, @noble/curves 1.8.1). In `schutz.js` steht der öffentliche Code (`FOX_PUB`), ohne ihn ist die Abfrage aus.
 
 Downloads unter *Releases*: `FoxRechnung.apk` (Android) und `FoxRechnung-Windows.exe` (Windows, ohne Installation).

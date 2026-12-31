@@ -1,7 +1,7 @@
 'use strict';
 /* ================= Schutz: Sicherungs-Passwort, Sperre am PC, Lizenz =================
-   Lizenz: FOX_PUB ist der öffentliche Code aus „Fox Lizenz“. Solange er leer ist, ist die Abfrage aus. */
-var FOX_PUB='',FOX_APP='rechnung';
+   Lizenz: FOX_PUB ist der öffentliche Code aus „Fox Lizenz“. Ist er leer, ist die Abfrage aus. */
+var FOX_PUB='FOXPAkwAxcOHGduYhIfpRkC88DR-xl2gCBl4zrsb3Kb2oVU8',FOX_APP='rechnung';
 
 /* ---------- 1. Passwort für die automatische Sicherung ---------- */
 async function bakPw(){try{var r=R&&R.bakPwGet?await R.bakPwGet():null;return r&&r.pw||'';}catch(e){return '';}}
@@ -26,8 +26,9 @@ async function oldBackups(){
   }catch(e){}
 }
 function bakPwNudge(){
-  if(!R||!R.bakPwGet||!D.set.autoBak||(!D.docs.length&&!D.kunden.length))return;
-  if($('#sheet').classList.contains('open')||locked||$('#licScr')||D.meta.bkAsk===today())return;
+  if(!R||!R.bakPwGet||!D.set.autoBak||(!D.docs.length&&!D.kunden.length)||D.meta.bkAsk===today())return;
+  /* Noch gesperrt oder etwas anderes offen: später nochmal versuchen */
+  if($('#sheet').classList.contains('open')||locked||$('#licScr')){setTimeout(bakPwNudge,5000);return;}
   bakPw().then(function(p){if(p||$('#sheet').classList.contains('open')||locked||$('#licScr'))return;D.meta.bkAsk=today();store();bakPwSheet();});
 }
 
