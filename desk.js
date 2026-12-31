@@ -47,6 +47,10 @@
     ppHas:function(){return F.ppHas();},
     ppApi:function(o){return F.ppApi(o);},
     mailFetch:function(o){return F.mailFetch(o);},
+    bakPwGet:F.bakPwGet&&function(){return F.bakPwGet();},
+    bakPwSet:F.bakPwSet&&function(o){return F.bakPwSet(o);},
+    oldBackups:F.oldBackups&&function(o){return F.oldBackups(o);},
+    deviceId:F.deviceId&&function(){return F.deviceId();},
     addListener:function(){}
   }};
   /* Update für Windows: neue Version auf GitHub suchen und Download öffnen */

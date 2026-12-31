@@ -126,6 +126,9 @@ if (!xml.includes('foxupdate')) {
   console.log('Dateifreigabe eingetragen');
 }
 if (!xml.includes('requestLegacyExternalStorage')) xml = xml.replace('<application', '<application\n        android:requestLegacyExternalStorage="true"');
+// Rechnungen und Kundendaten nicht in die automatische Google-Sicherung geben
+xml = xml.replace(/android:allowBackup="[^"]*"/, 'android:allowBackup="false"');
+if (!xml.includes('android:allowBackup="false"')) fail('allowBackup im Manifest nicht gefunden');
 fs.writeFileSync(manifest, xml);
 
 const res = path.join('android', 'app', 'src', 'main', 'res');
@@ -153,6 +156,13 @@ if (!g.includes('fox-debug.keystore')) {
   if (g2 === g) fail('android { } in build.gradle nicht gefunden');
   g = g2;
   console.log('Signierschluessel fest eingetragen');
+}
+// Keine Test-Version ausliefern: sonst liest ein PC per USB-Debugging die App-Daten aus.
+// Paketname und Schlüssel bleiben gleich, deshalb klappt das Update ohne Neuinstallation.
+if (!g.includes('debuggable false')) {
+  const g2 = g.replace(/^    buildTypes\s*\{\s*\n/m, '    buildTypes {\n        debug {\n            debuggable false\n        }\n');
+  if (g2 === g) fail('buildTypes in build.gradle nicht gefunden');
+  g = g2;
 }
 const bn = process.env.BUILD_NUMBER;
 if (bn) {

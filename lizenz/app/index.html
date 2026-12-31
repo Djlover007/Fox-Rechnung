@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Fox Lizenz</title>
+<style>
+:root{--bg:#f7f5f2;--card:#fff;--fg:#17130f;--mut:#6b645b;--line:#e7e1d9;--acc:#c9560d;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#141210;--card:#211d1a;--fg:#f6f1ea;--mut:#a99f94;--line:#39322c;--acc:#f58a3c;color-scheme:dark}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.45 system-ui,Roboto,sans-serif;padding:calc(18px + env(safe-area-inset-top,0px)) 16px calc(30px + env(safe-area-inset-bottom,0px))}
+main{max-width:520px;margin:auto;display:flex;flex-direction:column;gap:14px}
+header{display:flex;align-items:center;gap:12px}header svg{width:52px;height:52px;flex:none}h1{font-size:24px;margin:0;line-height:1.1}header small{color:var(--mut)}
+section{background:var(--card);border-radius:20px;padding:16px;display:flex;flex-direction:column;gap:12px}h2{font-size:18px;margin:0}p{margin:0}small,.m{color:var(--mut);font-size:14px}
+label{display:flex;flex-direction:column;gap:5px;font-size:14px;color:var(--mut)}input,select,textarea{font:inherit;width:100%;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--fg);padding:12px}
+textarea{resize:none;font:15px/1.4 ui-monospace,monospace;word-break:break-all}
+button{font:600 16px system-ui,Roboto,sans-serif;border:0;border-radius:14px;min-height:48px;padding:0 16px;background:var(--line);color:var(--fg)}button.p{background:#c9560d;color:#fff}button:disabled{opacity:.6}
+.g{display:grid;grid-template-columns:1fr 1fr;gap:10px}.r{border-top:1px solid var(--line);padding-top:10px;display:flex;align-items:center;gap:10px}.r div{flex:1;min-width:0}.r button{min-height:42px;font-size:14px}
+#t{position:fixed;left:16px;right:16px;bottom:24px;max-width:520px;margin:auto;background:var(--fg);color:var(--bg);border-radius:14px;padding:13px 16px;opacity:0;pointer-events:none;transition:opacity .2s}#t.on{opacity:1}[hidden]{display:none!important}
+</style></head><body><main>
+<header><svg viewBox="0 0 100 100" aria-hidden="true"><path d="M12 10 38 30h24l26-20 5 40-43 43L7 50z" fill="#f57c1f"/><path d="M7 50l31 10 12 33zM93 50 62 60 50 93z" fill="#fff1dc"/><path d="M30 47l12 5-11 2zM70 47l-12 5 11 2zM43 81h14l-7 12z" fill="#2a1608"/></svg><div><h1>Fox Lizenz</h1><small>Design by Mr.Fox</small></div></header>
+<section id="login"></section><div id="app" hidden style="display:flex;flex-direction:column;gap:14px"></div></main><div id="t" role="status"></div>
+<script src="foxkey.js"></script><script>
+'use strict';
+var OFFIZIELL=''; // öffentlicher Code, sobald er in den Fox-Apps eingebaut ist
+var APPS=[['rechnung','Fox Rechnung'],['browser','Fox Browser'],['center','Fox Center'],['dealz','Fox Dealz'],['dub','Fox Dub'],['loader','Fox Loader'],['lohn','Fox Lohn'],['musik','Fox Musik'],['obd','Fox OBD'],['pdf','Fox PDF'],['proxy','Fox Proxy'],['ps1','Fox PS1'],['ps5','Fox PS5'],['queue','Fox Queue'],['remote','Fox Remote'],['stanze','Fox Stanze'],['stream','Fox Stream'],['tank','Fox Tank'],['testpilot','Fox Testpilot'],['ticket','Fox Ticket'],['video','Fox Video'],['vpn','Fox VPN'],['wetter','Fox Wetter'],['bot','Mr.Fox Bot'],['sprach','Sprach Fox']];
+var K=null,last='',hid=0;function $(i){return document.getElementById(i)}
+function esc(s){var d=document.createElement('div');d.textContent=s;return d.innerHTML.replace(/"/g,'&quot;')}
+function get(k,d){try{var v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}}function put(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}
+var tt;function toast(s){$('t').textContent=s;$('t').className='on';clearTimeout(tt);tt=setTimeout(function(){$('t').className=''},4500)}
+function nat(p,m,o){var C=window.Capacitor;return C&&C.nativePromise&&C.isNativePlatform&&C.isNativePlatform()?C.nativePromise(p,m,o):Promise.reject(new Error('nur in der App'))}
+function copy(s){nat('Clipboard','write',{string:s}).catch(function(){return navigator.clipboard.writeText(s)}).then(function(){toast('Kopiert.')},function(){toast('Kopieren ging nicht. Bitte lange auf den Text tippen.')})}
+function share(s,t){nat('Share','share',{title:t,text:s,dialogTitle:t}).catch(function(e){if(!/cancel/i.test(String(e&&e.message)))copy(s)})}
+function known(){return OFFIZIELL||get('pub','')}
+function login(neu){
+  K=null;$('app').hidden=true;$('app').style.display='none';$('login').hidden=false;var p=known();
+  $('login').innerHTML=p&&!neu?'<h2>Dein Fox-Passwort</h2><label>Passwort<input id="p1" type="password" autocomplete="off"></label><button class="p" id="go">Öffnen</button>'+(OFFIZIELL?'':'<button id="neu">Anderes Passwort verwenden</button>'):
+    '<h2>Fox-Passwort festlegen</h2><p>Aus diesem Passwort entsteht dein Hauptschlüssel. Löschst du die App aus Versehen, installierst du sie neu und gibst dasselbe Passwort wieder ein. Mehr brauchst du nicht.</p><p><b>Schreib es dir auf.</b> Niemand kann es dir zurückholen.</p><p class="m">Mindestens 14 Zeichen, am besten vier oder mehr zufällige Wörter. Nimm eins, das du sonst nirgends benutzt.</p><label>Passwort<input id="p1" type="password" autocomplete="off"></label><label>Passwort wiederholen<input id="p2" type="password" autocomplete="off"></label><label style="flex-direction:row;align-items:center;gap:10px"><input id="sh" type="checkbox" style="width:22px;height:22px">Passwort anzeigen</label><button class="p" id="go">Weiter</button>';
+  $('go').onclick=function(){open_(!!$('p2'))};if($('neu'))$('neu').onclick=function(){login(true)};
+  if($('sh'))$('sh').onchange=function(){$('p1').type=$('p2').type=this.checked?'text':'password'};
+  $('login').onkeydown=function(e){if(e.key==='Enter')$('go').click()};
+}
+async function open_(first){
+  var a=$('p1').value,b=$('go');if(b.disabled)return;
+  if(first){if(a.length<14){toast('Bitte mindestens 14 Zeichen.');return}if(/^(.)\1+$/.test(a)||/^\d+$/.test(a)){toast('Das ist zu leicht zu erraten. Nimm mehrere Wörter.');return}if(a!==$('p2').value){toast('Die Passwörter sind nicht gleich.');return}}
+  var tx=b.textContent;b.disabled=true;b.textContent='Rechne …';
+  try{var k=await FoxKey.derive(a),p=known();
+    if(!first&&k.pub!==p){toast('Das Passwort stimmt nicht.')}else{K=k;put('pub',k.pub);main();return}
+  }catch(e){toast('Das hat nicht geklappt: '+(e.message||e))}
+  b.disabled=false;b.textContent=tx;
+}
+function main(){
+  $('login').hidden=true;$('login').innerHTML='';var A=$('app');A.hidden=false;A.style.display='flex';
+  A.innerHTML='<section><h2>Schlüssel erstellen</h2><label>App<select id="ap">'+APPS.map(function(x){return '<option value="'+x[0]+'">'+x[1]+'</option>'}).join('')+'</select></label><label>Gerätenummer<input id="dv" placeholder="XXXX-XXXX-XXXX" autocapitalize="characters" autocomplete="off" spellcheck="false"></label><label>Für wen oder welches Gerät<input id="nt" placeholder="z. B. mein Handy" maxlength="60"></label><button class="p" id="mk">Schlüssel erstellen</button><div id="out" hidden style="display:none;flex-direction:column;gap:10px"><textarea id="ky" rows="3" readonly aria-label="Lizenzschlüssel"></textarea><div class="g"><button id="cp">Kopieren</button><button id="sr">Senden</button></div></div></section>'+
+    '<section><h2>Vergebene Schlüssel</h2><div id="li"></div></section>'+
+    '<section><h2>Öffentlicher Code</h2><p class="m">Dieser Code kommt einmal in die Fox-Apps. Er ist nicht geheim, mit ihm kann niemand Schlüssel erstellen.</p><textarea id="pb" rows="2" readonly aria-label="Öffentlicher Code">'+K.pub+'</textarea><div class="g"><button id="c2">Kopieren</button><button id="s2">Senden</button></div></section><button id="lo">Sperren</button>';
+  $('mk').onclick=make;$('cp').onclick=function(){copy($('ky').value)};$('sr').onclick=function(){share($('ky').value,'Lizenzschlüssel')};$('c2').onclick=function(){copy(K.pub)};$('s2').onclick=function(){share(K.pub,'Öffentlicher Code')};$('lo').onclick=function(){login()};list();
+}
+function show(k){$('ky').value=k;$('out').hidden=false;$('out').style.display='flex'}
+function make(){
+  var d=FoxKey.cleanDevice($('dv').value),a=$('ap').value;
+  if(!d){toast('Die Gerätenummer stimmt nicht. Bitte nochmal vergleichen.');return}
+  var k=FoxKey.sign(K.priv,a,d);show(k);
+  var l=get('liste',[]).filter(function(x){return !(x.a===a&&x.d===d)});l.unshift({a:a,d:d,n:$('nt').value.trim(),t:Date.now()});put('liste',l.slice(0,500));list();
+}
+function list(){
+  var l=get('liste',[]);$('li').innerHTML=l.length?l.map(function(x,i){var n=(APPS.filter(function(y){return y[0]===x.a})[0]||[0,x.a])[1];return '<div class="r"><div><b>'+esc(n)+'</b><br><small>'+esc((x.n?x.n+' · ':'')+x.d+' · '+new Date(x.t).toLocaleDateString('de-DE'))+'</small></div><button data-i="'+i+'">Zeigen</button></div>'}).join(''):'<small>Noch keine. Die Liste liegt nur auf diesem Gerät.</small>';
+  $('li').onclick=function(e){var i=e.target.dataset.i;if(i==null)return;var x=l[i];$('ap').value=x.a;$('dv').value=x.d;$('nt').value=x.n;show(FoxKey.sign(K.priv,x.a,x.d));$('ky').scrollIntoView({block:'center'})};
+}
+document.addEventListener('visibilitychange',function(){if(document.hidden)hid=Date.now();else if(K&&hid&&Date.now()-hid>120000)login()});
+login();
+</script></body></html>

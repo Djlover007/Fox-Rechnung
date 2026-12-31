@@ -20,5 +20,12 @@ contextBridge.exposeInMainWorld('FoxDesk', {
   ppSetSecret: (o) => ipcRenderer.invoke('fr:ppsecret', o && o.secret),
   ppHas: () => ipcRenderer.invoke('fr:pphas'),
   ppApi: (o) => ipcRenderer.invoke('fr:ppapi', o),
-  mailFetch: (o) => ipcRenderer.invoke('fr:mailfetch', o)
+  mailFetch: (o) => ipcRenderer.invoke('fr:mailfetch', o),
+  bakPwGet: () => ipcRenderer.invoke('fr:bakget'),
+  bakPwSet: (o) => ipcRenderer.invoke('fr:bakset', o && o.pw),
+  oldBackups: (o) => ipcRenderer.invoke('fr:oldbackups', o),
+  deviceId: () => ipcRenderer.invoke('fr:deviceid'),
+  lockHas: () => ipcRenderer.invoke('fr:lockhas'),
+  lockSet: (p) => ipcRenderer.invoke('fr:lockset', p),
+  lockCheck: (p) => ipcRenderer.invoke('fr:lockcheck', p)
 });

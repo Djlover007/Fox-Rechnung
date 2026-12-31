@@ -863,7 +863,7 @@ public class RechnungPlugin extends Plugin {
     @PluginMethod
     public void ppSetSecret(PluginCall call) {
         String p = call.getString("secret", "");
-        mailPrefs().edit().putString("pp_secret", p == null ? "" : p.trim()).apply();
+        if (!putSecret(call, "pp_secret", p == null ? "" : p.trim())) return;
         ppToken = null;
         call.resolve();
     }
@@ -936,21 +936,110 @@ public class RechnungPlugin extends Plugin {
     }
 
     // ---------- E-Mail direkt senden (SMTP). App-Passwort verschlüsselt nur auf diesem Gerät ----------
-    private android.content.SharedPreferences mailPrefs() {
-        try {
-            MasterKey mk = new MasterKey.Builder(getContext()).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build();
-            return EncryptedSharedPreferences.create(getContext(), "fox_mail_sicher", mk,
-                    EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-                    EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM);
-        } catch (Exception e) {
-            return getContext().getSharedPreferences("fox_mail", Context.MODE_PRIVATE);
+    private android.content.SharedPreferences openPrefs() throws Exception {
+        MasterKey mk = new MasterKey.Builder(getContext()).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build();
+        return EncryptedSharedPreferences.create(getContext(), "fox_mail_sicher", mk,
+                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM);
+    }
+
+    private android.content.SharedPreferences safePrefs = null;
+
+    // Zugangsdaten nur verschlüsselt. Klappt das nicht, bleibt alles leer; nie wird unverschlüsselt gespeichert.
+    private synchronized android.content.SharedPreferences mailPrefs() {
+        if (safePrefs != null) return safePrefs;
+        for (int i = 0; i < 3 && safePrefs == null; i++) {
+            try {
+                safePrefs = openPrefs();
+            } catch (Exception e) {
+                android.os.SystemClock.sleep(150);
+            }
         }
+        android.content.SharedPreferences plain = getContext().getSharedPreferences("fox_mail", Context.MODE_PRIVATE);
+        if (safePrefs == null) return getContext().getSharedPreferences("fox_leer", Context.MODE_PRIVATE);
+        if (!plain.getAll().isEmpty()) { // Altbestand aus früheren Versionen umziehen
+            android.content.SharedPreferences.Editor e = safePrefs.edit();
+            for (String k : new String[]{"pass", "pp_secret"}) {
+                String v = plain.getString(k, "");
+                if (v != null && !v.isEmpty() && safePrefs.getString(k, "").isEmpty()) e.putString(k, v);
+            }
+            if (e.commit()) plain.edit().clear().commit();
+        }
+        return safePrefs;
+    }
+
+    private boolean putSecret(PluginCall call, String key, String value) {
+        mailPrefs();
+        if (safePrefs == null) {
+            call.reject("Android kann das Passwort gerade nicht sicher speichern. Bitte Handy neu starten und nochmal versuchen.");
+            return false;
+        }
+        safePrefs.edit().putString(key, value).apply();
+        return true;
+    }
+
+    @PluginMethod
+    public void bakPwGet(PluginCall call) {
+        JSObject o = new JSObject();
+        o.put("pw", mailPrefs().getString("bak_pw", ""));
+        call.resolve(o);
+    }
+
+    @PluginMethod
+    public void bakPwSet(PluginCall call) {
+        if (putSecret(call, "bak_pw", call.getString("pw", ""))) call.resolve();
+    }
+
+    /** Zufällige Kennung dieser Installation (für die Lizenz); bleibt bei Updates gleich. */
+    @PluginMethod
+    public void deviceId(PluginCall call) {
+        android.content.SharedPreferences p = getContext().getSharedPreferences("fox_geraet", Context.MODE_PRIVATE);
+        String id = p.getString("id", "");
+        if (id.isEmpty()) {
+            id = "android-" + java.util.UUID.randomUUID();
+            p.edit().putString("id", id).commit();
+        }
+        JSObject o = new JSObject();
+        o.put("id", id);
+        call.resolve(o);
+    }
+
+    /** Alte Sicherungen ohne Passwort im Download-Ordner zählen oder (del) löschen. Sieht nur eigene Dateien. */
+    @PluginMethod
+    public void oldBackups(PluginCall call) {
+        final boolean del = Boolean.TRUE.equals(call.getBoolean("del", false));
+        final java.util.regex.Pattern re = java.util.regex.Pattern.compile("Fox-Rechnung-Sicherung \\d{4}-\\d\\d-\\d\\d( \\(\\d+\\))?\\.json");
+        new Thread(() -> {
+            try {
+                int n = 0;
+                if (Build.VERSION.SDK_INT >= 29) {
+                    ContentResolver cr = getContext().getContentResolver();
+                    Uri base = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY);
+                    try (Cursor c = cr.query(base, new String[]{MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME},
+                            MediaStore.MediaColumns.RELATIVE_PATH + " LIKE ?", new String[]{Environment.DIRECTORY_DOWNLOADS + "/" + FOLDER + "/Sicherung/%"}, null)) {
+                        while (c != null && c.moveToNext()) {
+                            String nm = c.getString(1);
+                            if (nm == null || !re.matcher(nm).matches()) continue;
+                            if (!del || cr.delete(android.content.ContentUris.withAppendedId(base, c.getLong(0)), null, null) > 0) n++;
+                        }
+                    }
+                } else {
+                    File[] l = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), FOLDER + "/Sicherung").listFiles();
+                    if (l != null) for (File f : l) if (re.matcher(f.getName()).matches() && (!del || f.delete())) n++;
+                }
+                JSObject o = new JSObject();
+                o.put("n", n);
+                call.resolve(o);
+            } catch (Exception e) {
+                call.reject(e.getMessage() == null ? "Nicht möglich" : e.getMessage());
+            }
+        }).start();
     }
 
     @PluginMethod
     public void mailSetPass(PluginCall call) {
         String p = call.getString("pass", "");
-        mailPrefs().edit().putString("pass", p == null ? "" : p.replace(" ", "")).apply();
+        if (!putSecret(call, "pass", p == null ? "" : p.replace(" ", ""))) return;
         call.resolve();
     }
 

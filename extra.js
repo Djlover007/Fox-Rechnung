@@ -15,13 +15,17 @@ var IV={m:['monatlich',1],q:['vierteljährlich',3],h:['halbjährlich',6],y:['jä
 /* ---------- 1. Automatische Sicherung ---------- */
 async function autoBackup(force){
   if(!R||(!D.set.autoBak&&!force))return;
+  var pw=window.bakPw?await bakPw():'';
+  /* Ohne Passwort wird nichts mehr lesbar abgelegt (schutz.js fragt danach) */
   if(!D.docs.length&&!D.kunden.length)return;
   var last=D.meta.lastBak||0;
   if(!force&&Date.now()-last<7*864e5)return;
+  if(!pw){if(force&&window.bakPwSheet)bakPwSheet();return;}
   try{
-    var r=await R.saveFile({data:b64utf8(JSON.stringify(D)),name:'Fox-Rechnung-Sicherung '+today()+'.json',mime:'application/json',folder:'Sicherung'});
+    var r=await R.saveFile({data:b64utf8(JSON.stringify(await encryptData(D,pw))),name:'Fox-Rechnung-Sicherung '+today()+' verschlüsselt.json',mime:'application/json',folder:'Sicherung'});
     D.meta.lastBak=Date.now();D.meta.lastBakPath=r.path||'';store();
     if(force)toast('Sicherung gespeichert: '+(r.path||''),5000);
+    return true;
   }catch(e){if(force)toast('Sicherung fehlgeschlagen: '+errText(e).slice(0,120),6000);}
 }
 function backupNudge(){
@@ -31,7 +35,7 @@ function backupNudge(){
   if(Date.now()-last<30*864e5)return;
   D.meta.lastShare=Date.now();store();
   openSheet('<h3>Sicherung außerhalb vom Handy?</h3><div class="srow"><small style="color:var(--fg)">Die App speichert jede Woche eine Sicherung im Download-Ordner. Geht das Handy verloren, ist die aber mit weg. Schick dir einmal im Monat eine Sicherung z. B. nach Google Drive oder per Mail.</small></div>'+
-    '<button class="btn pri wide" data-act="bak-share">'+ic('share')+'Jetzt sichern</button><button class="btn wide" data-act="close">Später</button><button class="lnk" style="color:var(--muted)" data-act="nonudge">Nicht mehr fragen</button>');
+    '<button class="btn pri wide" data-act="enc-share">'+ic('share')+'Jetzt sichern</button><button class="btn wide" data-act="close">Später</button><button class="lnk" style="color:var(--muted)" data-act="nonudge">Nicht mehr fragen</button>');
 }
 
 /* ---------- 2. App-Sperre ---------- */
@@ -169,7 +173,7 @@ window.extraSettings=function(){
   return sRow('set-mahn','Mahnungen und Benachrichtigungen','Frist '+(+D.set.mahnFrist||7)+' Tage · Gebühr '+eur(cents(D.set.mahnFee1||0))+' / '+eur(cents(D.set.mahnFee2||0))+(D.set.notify?' · Push an':''))+
     sRow('set-serien','Serienrechnungen',nS?nS+' aktiv':'Keine')+
     (isNative()?'<div class="srow line"><div><b>App-Sperre</b><br><small>Fingerabdruck oder Displaysperre beim Öffnen</small></div><input type="checkbox" class="sw" id="swLock"'+(D.set.lock?' checked':'')+'></div>'+
-    '<div class="srow line"><div><b>Wöchentliche Sicherung</b><br><small>'+(D.meta.lastBak?'Zuletzt '+dDE(iso(new Date(D.meta.lastBak)))+' · ':'')+'Download › Fox Rechnung › Sicherung</small></div><input type="checkbox" class="sw" id="swBak"'+(D.set.autoBak?' checked':'')+'></div>':'');
+    '<div class="srow line"><div><b>Wöchentliche Sicherung</b><br><small>'+(D.meta.lastBak?'Zuletzt '+dDE(iso(new Date(D.meta.lastBak)))+' · ':'')+'Verschlüsselt unter Download › Fox Rechnung › Sicherung</small></div><input type="checkbox" class="sw" id="swBak"'+(D.set.autoBak?' checked':'')+'></div>':'');
 };
 window.extraActs=function(d){
   if(d.typ==='RE'&&!d.alt&&d.status!=='storniert')return '<button class="btn" data-act="serie">'+ic('undo')+'Wiederholen</button>';

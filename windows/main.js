@@ -63,8 +63,20 @@ const http = require('http');
 const crypto = require('crypto');
 const SCOPE = 'https://www.googleapis.com/auth/drive.appdata';
 function gFile() { return path.join(app.getPath('userData'), 'google-drive.json'); }
-function gLoad() { try { return JSON.parse(fs.readFileSync(gFile(), 'utf8')); } catch (e) { return {}; } }
-function gSave(o) { fs.writeFileSync(gFile(), JSON.stringify(o)); }
+// Verschlüsselt über das Windows-Benutzerkonto; eine alte lesbare Datei wird beim ersten Lesen umgestellt
+function gLoad() {
+  try {
+    const b = fs.readFileSync(gFile());
+    if (b[0] !== 0x7b) return JSON.parse(safeStorage.decryptString(b)); // beginnt nicht mit "{": verschlüsselt
+    const o = JSON.parse(b.toString('utf8'));
+    if (safeStorage.isEncryptionAvailable()) gSave(o);
+    return o;
+  } catch (e) { return {}; }
+}
+function gSave(o) {
+  if (!safeStorage.isEncryptionAvailable()) throw new Error('Windows kann den Google-Zugang gerade nicht sicher speichern.');
+  fs.writeFileSync(gFile(), safeStorage.encryptString(JSON.stringify(o)));
+}
 let gAccess = null, gExp = 0;
 function b64url(b) { return b.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
 ipcMain.handle('fr:gconnect', (e, o) => new Promise((resolve, reject) => {
@@ -213,6 +225,47 @@ ipcMain.handle('fr:ppapi', async (e, o) => {
     body: o.method && o.method !== 'GET' ? o.body : undefined });
   if (r.status === 401) ppTok = null;
   return { status: r.status, text: await r.text() };
+});
+
+// ---------- Schutz: Sicherungs-Passwort, App-Sperre, Gerätenummer ----------
+function bakFile() { return path.join(app.getPath('userData'), 'sicherung-pass.bin'); }
+ipcMain.handle('fr:bakget', () => { try { return { pw: safeStorage.decryptString(fs.readFileSync(bakFile())) }; } catch (e) { return { pw: '' }; } });
+ipcMain.handle('fr:bakset', (e, p) => {
+  if (!safeStorage.isEncryptionAvailable()) throw new Error('Windows kann das Passwort gerade nicht sicher speichern.');
+  fs.writeFileSync(bakFile(), safeStorage.encryptString(String(p || ''))); return true;
+});
+ipcMain.handle('fr:oldbackups', (e, o) => {
+  const dir = path.join(baseDir(), 'Sicherung');
+  let l = [];
+  try { l = fs.readdirSync(dir).filter((n) => /^Fox-Rechnung-Sicherung \d{4}-\d\d-\d\d( \(\d+\))?\.json$/.test(n)); } catch (x) { /* kein Ordner */ }
+  if (o && o.del) l.forEach((n) => fs.unlinkSync(path.join(dir, n)));
+  return { n: l.length };
+});
+function lockFile() { return path.join(app.getPath('userData'), 'sperre.json'); }
+function lockLoad() { try { return JSON.parse(fs.readFileSync(lockFile(), 'utf8')); } catch (e) { return null; } }
+ipcMain.handle('fr:lockhas', () => ({ has: !!lockLoad() }));
+ipcMain.handle('fr:lockset', (e, p) => {
+  if (!p) { fs.rmSync(lockFile(), { force: true }); return true; }
+  const salt = crypto.randomBytes(16);
+  fs.writeFileSync(lockFile(), JSON.stringify({ salt: salt.toString('hex'), hash: crypto.scryptSync(String(p), salt, 32).toString('hex') }));
+  return true;
+});
+ipcMain.handle('fr:lockcheck', (e, p) => {
+  const l = lockLoad();
+  if (!l) return { ok: true };
+  return { ok: crypto.timingSafeEqual(Buffer.from(l.hash, 'hex'), crypto.scryptSync(String(p || ''), Buffer.from(l.salt, 'hex'), 32)) };
+});
+ipcMain.handle('fr:deviceid', () => {
+  const f = path.join(app.getPath('userData'), 'geraet.txt');
+  try { const v = fs.readFileSync(f, 'utf8').trim(); if (v) return { id: v }; } catch (e) { /* erster Start */ }
+  let id = '';
+  try {
+    const out = require('child_process').execFileSync('reg', ['query', 'HKLM\\SOFTWARE\\Microsoft\\Cryptography', '/v', 'MachineGuid'], { encoding: 'utf8', windowsHide: true });
+    id = 'win-' + (out.match(/MachineGuid\s+REG_SZ\s+(\S+)/) || [])[1];
+  } catch (e) { /* unten Ersatz */ }
+  if (!id || /undefined/.test(id)) id = 'zufall-' + crypto.randomUUID();
+  fs.writeFileSync(f, id);
+  return { id };
 });
 
 function createWindow() {

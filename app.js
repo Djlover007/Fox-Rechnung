@@ -913,7 +913,7 @@ function dataSheet(){
     '<div class="g2"><button class="btn sm" data-act="exp-csv">'+ic('down')+'Liste (CSV)</button><button class="btn sm" data-act="exp-pdfs">'+ic('down')+'Alle PDFs</button></div>'+
     '<button class="btn sm" data-act="exp-share">'+ic('share')+'Liste direkt senden</button></div>'+
     '<div class="srow"><b>Sicherung</b><small>Eine Datei mit allen Kunden, Artikeln, Belegen und Einstellungen. Bewahre sie z. B. in Google Drive auf.</small>'+
-    '<div class="g2"><button class="btn sm" data-act="bak-save">'+ic('down')+'Speichern</button><button class="btn sm" data-act="bak-share">'+ic('share')+'Senden</button></div>'+
+    '<div class="g2"><button class="btn sm" data-act="bak-save">'+ic('down')+'Ohne Passwort speichern</button><button class="btn sm" data-act="bak-share">'+ic('share')+'Ohne Passwort senden</button></div>'+
     '<button class="btn sm" data-act="bak-load">'+ic('undo')+'Sicherung laden</button></div>'+
     '<div class="srow"><b>Kontoauszug abgleichen</b><small>CSV aus dem Online-Banking laden: Zahlungen werden offenen Rechnungen zugeordnet, Abbuchungen kannst du als Ausgaben übernehmen.</small><button class="btn sm" data-act="bk-start">'+ic('check')+'Kontoauszug wählen</button></div>'+
     '<div class="srow"><b>PayPal</b><small>Zahlungen und PayPal-Rechnungen abrufen, offenen Rechnungen zuordnen und als Beleg archivieren.</small><button class="btn sm" data-act="pp-view">💳 PayPal-Archiv</button></div>'+

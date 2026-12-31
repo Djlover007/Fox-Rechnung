@@ -108,7 +108,7 @@ textarea{min-height:84px;resize:none;font-size:18px;line-height:1.4}
 .sw:checked::after{transform:translateX(20px)}
 input[type=range]{width:100%;accent-color:var(--accent)}
 
-.toast{position:fixed;left:16px;right:16px;bottom:calc(84px + env(safe-area-inset-bottom,0px));z-index:60;background:var(--fg);color:var(--bg);padding:13px 16px;border-radius:14px;font-size:15px;box-shadow:0 8px 24px var(--shadow);opacity:0;transform:translateY(10px);transition:opacity .2s,transform .2s;pointer-events:none;max-width:560px;margin:0 auto}
+.toast{position:fixed;left:16px;right:16px;bottom:calc(84px + env(safe-area-inset-bottom,0px));z-index:95;background:var(--fg);color:var(--bg);padding:13px 16px;border-radius:14px;font-size:15px;box-shadow:0 8px 24px var(--shadow);opacity:0;transform:translateY(10px);transition:opacity .2s,transform .2s;pointer-events:none;max-width:560px;margin:0 auto}
 .toast.on{opacity:1;transform:none}
 .spin{display:inline-block;width:18px;height:18px;border:2.5px solid currentColor;border-right-color:transparent;border-radius:50%;animation:sp .8s linear infinite;vertical-align:-3px}
 @keyframes sp{to{transform:rotate(360deg)}}
@@ -197,6 +197,13 @@ input[type=date],input[type=time],input[type=password],input[type=email],input[t
 .pvpages iframe{width:100%;flex:1;min-height:80vh;border:0;background:#fff}
 .pvwait{color:#fff;display:flex;gap:10px;align-items:center;justify-content:center;width:100%;padding:40px 10px;text-align:center}
 .pvhint{color:#cfcfcf;font-size:13px;align-self:center;margin:0}
+#licScr{position:fixed;inset:0;z-index:39;background:var(--bg);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:20px;overflow:auto}
+#licScr .sp-logo{width:84px;height:84px;border-radius:26px;background:var(--brand);display:grid;place-items:center}
+#licScr .sp-logo svg{width:62px;height:62px}
+#licScr b{font:800 24px/1.1 var(--font-display)}
+#licScr small{color:var(--muted);text-align:center}
+#licScr code{font-size:24px;font-weight:700;letter-spacing:.06em}
+#licScr textarea{max-width:360px}
 #lockScr{position:fixed;inset:0;z-index:80;background:var(--bg);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px}
 #lockScr .sp-logo{width:96px;height:96px;border-radius:28px;background:var(--brand);display:grid;place-items:center}
 #lockScr .sp-logo svg{width:70px;height:70px}

@@ -3,6 +3,7 @@ name: APK bauen
 on:
   push:
     branches: [main]
+    paths-ignore: ['lizenz/**', '.github/workflows/lizenz.yml']
   workflow_dispatch:
 
 permissions:
@@ -22,6 +23,8 @@ jobs:
           python -m playwright install --with-deps chromium
       - name: App testen (Einzeldateien)
         run: python tests/app_test.py
+      - name: Schutz und Fox Lizenz testen
+        run: python tests/schutz_test.py
       - name: App testen (zusammengefasst)
         run: |
           mkdir -p /tmp/www && cp index.html *.js /tmp/www/ && rm /tmp/www/setup-android.js
@@ -72,6 +75,13 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew assembleDebug
+      - name: Schutz der APK prüfen
+        run: |
+          A=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/aapt2
+          F=android/app/build/outputs/apk/debug/app-debug.apk
+          if "$A" dump badging "$F" | grep -q application-debuggable; then echo "APK ist noch eine Test-Version"; exit 1; fi
+          "$A" dump xmltree --file AndroidManifest.xml "$F" | grep allowBackup | grep -q "=false"
+          "$A" dump badging "$F" | head -1
       - name: Änderungen sammeln
         run: |
           prev=$(git describe --tags --abbrev=0 --match 'build-*' HEAD 2>/dev/null || true)

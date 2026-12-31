@@ -10,3 +10,8 @@ windows/node_modules/
 windows/dist/
 windows/app/
 windows/build.json
+
+lizenz/node_modules/
+lizenz/android/
+lizenz/icons/
+lizenz/icon-preview.png
